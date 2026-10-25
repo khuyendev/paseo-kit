@@ -31,7 +31,7 @@ function checksFor(request, store) {
   };
   const editTarget = (value, edits) => {
     const abs = absolutePath(value, cwd);
-    assertWorktreeWrite(abs, request.worktree, value);
+    assertWorktreeWrite(abs, request.worktree, value, request.scratch);
     add(abs, "Read");
     for (const e of edits.length ? edits : [{}]) add(abs, "Edit", { old_string: e.oldText ?? "", new_string: e.newText ?? "" });
     parents(abs);
@@ -48,7 +48,7 @@ function checksFor(request, store) {
   } else if (method === "write_multiple_files") {
     for (const f of args.files) {
       const abs = absolutePath(f.path, cwd);
-      assertWorktreeWrite(abs, request.worktree, f.path);
+      assertWorktreeWrite(abs, request.worktree, f.path, request.scratch);
       add(abs, "Read");
       add(abs, "Write", { content: f.content });
       parents(abs);

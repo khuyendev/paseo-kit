@@ -89,6 +89,21 @@ test("R128 the io guard denies a native write outside the worktree with the same
   assert.equal(fromNote.output.hookSpecificOutput.permissionDecisionReason, outsideWorktreeMessage(path.resolve(wt), outside));
 });
 
+test("R128 a worktree agent may write its scratch dir (TMPDIR/TMP/TEMP) and nothing else outside the worktree", async () => {
+  const main = scratch({ "a.txt": "main\n" });
+  const wt = scratch({});
+  const tmp = scratch({});
+  const c = client({ cwd: main.root, env: { PASEO_HARNESS_WORKTREE: wt.root, TMPDIR: tmp.root } });
+  c.call("write_multiple_files", { files: [{ path: tmp.path("log.txt"), content: "scratch\n" }] });
+  assert.equal(tmp.read("log.txt"), "scratch\n");
+  assert.throws(() => c.call("write_multiple_files", { files: [{ path: main.path("a.txt"), content: "nope\n" }] }), /refusing write outside the worktree/);
+  const env = { PASEO_HARNESS_ROOT: SHIP_DIR, PASEO_HARNESS_WORKTREE: wt.root, TEMP: tmp.root };
+  const ok = await runIoGuard({ hook_event_name: "PreToolUse", session_id: "r128s", tool_name: "Write", cwd: main.root, tool_input: { file_path: tmp.path("b.txt"), content: "x" } }, { env });
+  assert.equal(ok, null);
+  const denied = await runIoGuard({ hook_event_name: "PreToolUse", session_id: "r128t", tool_name: "Write", cwd: main.root, tool_input: { file_path: main.path("a.txt"), content: "x" } }, { env });
+  assert.equal(denied.output.hookSpecificOutput.permissionDecision, "deny");
+});
+
 test("R128 drift ignores _workspace and another live run's worktree; the rest is possibly foreign when other runs are live", () => {
   const before = [];
   const after = [

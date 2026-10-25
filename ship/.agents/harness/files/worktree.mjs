@@ -33,9 +33,19 @@ export function insideWorktree(abs, worktree) {
   }
 }
 
-export function assertWorktreeWrite(abs, worktree, shown) {
+// Kit feedback 129: the agent's scratch directories (TMPDIR, TMP, TEMP of its env) stay writable beside the worktree.
+export function scratchDirs(env = {}) {
+  return [...new Set(["TMPDIR", "TMP", "TEMP"].map((k) => String(env?.[k] ?? "").trim()).filter(Boolean).map((d) => path.resolve(d)))];
+}
+
+// True when abs is inside the worktree or one of the scratch directories.
+export function writableFor(abs, worktree, scratch = []) {
+  return insideWorktree(abs, worktree) || scratch.some((d) => insideWorktree(abs, d));
+}
+
+export function assertWorktreeWrite(abs, worktree, shown, scratch = []) {
   if (!worktree) return;
-  if (!insideWorktree(abs, worktree)) throw new Error(outsideWorktreeMessage(worktree, shown));
+  if (!writableFor(abs, worktree, scratch)) throw new Error(outsideWorktreeMessage(worktree, shown));
 }
 
 export { absolutePath };

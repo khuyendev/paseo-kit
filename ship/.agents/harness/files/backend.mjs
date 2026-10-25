@@ -12,7 +12,7 @@ import { defaultStateRoot, identifier, locked, lockedTargets, readPrivate, sessi
 import { createStore } from "./store.mjs";
 import { fileKey } from "./targets.mjs";
 import { PREFIX, TOOLS, TOOL_NAMES, validateArgs } from "./tools.mjs";
-import { worktreePath } from "./worktree.mjs";
+import { scratchDirs, worktreePath } from "./worktree.mjs";
 
 export const PROTOCOL = 1;
 export const MAX_INPUT = 16 * 1024 * 1024;
@@ -106,7 +106,7 @@ function stage(dir, session, input, env = process.env) {
     return { session, ticket, continuation: true };
   }
   const worktree = worktreePath(input, env);
-  writePrivate(file(dir, ticket, "request"), { cwd: input.cwd, ...(worktree ? { worktree } : {}), method: input.method, args });
+  writePrivate(file(dir, ticket, "request"), { cwd: input.cwd, ...(worktree ? { worktree, scratch: scratchDirs(env) } : {}), method: input.method, args });
   return { session, ticket };
 }
 

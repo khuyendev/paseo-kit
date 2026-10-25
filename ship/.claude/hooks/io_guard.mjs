@@ -65,7 +65,7 @@ export async function worktreeDeny(input, env, readTranscript) {
     } catch {
       continue;
     }
-    if (!api.insideWorktree(abs, worktree)) outside.push(p);
+    if (!api.writableFor(abs, worktree, api.scratchDirs(env))) outside.push(p);
   }
   if (!outside.length) return null;
   const reason = outside.map((p) => api.outsideWorktreeMessage(worktree, p)).join("\n");
