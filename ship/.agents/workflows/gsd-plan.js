@@ -153,8 +153,12 @@ const checkerOpts = async (label, schema, ids) => ({ label, agentType: agents.ch
 // A planner call.
 async function plannerCall(session, label, kind, data, extra = {}) {
   const r = await call(await promptFor(kind, data), { label, session, agentType: agents.planner, schema: S.planner, ...roles[session === "planner:outline" ? "outline" : "planner"], ...extra });
-  // Kit feedback 99 F3: a change another plan needs (plan_changes) marks that plan for re-planning (verb plan-replan, plan-progress.json).
-  for (const c of r.result?.plan_changes ?? []) if (`planner:${c?.plan}` !== session && String(c?.plan).startsWith(`${nn}-`) && (await flow(["plan-replan", phaseDir], { run: runId, plan: c?.plan, by: label, change: c?.change })).code === 0) { marks.add(c.plan); log(`plan ${c.plan} marked for re-planning by ${label}: ${c.change}`); }
+  // Kit feedback W21: plan_changes marks only a same-wave plan whose owns hold the path (verb plan-changes). Another wave is not a mark.
+  const ch = r.result?.plan_changes;
+  if (Array.isArray(ch) && ch.length) {
+    const routed = await flow(["plan-changes", phaseDir], { run: runId, nn, session, by: label, changes: ch });
+    if (routed.code === 0) { for (const id of routed.json?.marked ?? []) marks.add(id); for (const line of routed.json?.logs ?? []) log(line); }
+  }
   return r;
 }
 const reviseCall = async (session, label, ids, issues) => plannerCall(session, label, "revise", { plans: ids.map(planPath), issues, key: "freeze", digest: freezeHash }, { judges: await plansJudges(ids) });
@@ -556,7 +560,7 @@ async function planOne(id) {
   // The planner adds the paths its tasks change to its owns (upstream files_modified); only a path another plan of its wave owns is not its.
   const wave = Number(rows.find((r) => r.id === id)?.wave ?? 1);
   const sameWave = rows.filter((r) => r.id !== id && Number(r.wave ?? 1) === wave).flatMap((r) => (entries.find((p) => p.id === r.id)?.owns ?? []).map((o) => `${r.id} ${o}`));
-  const carried = [...warnings.filter((w) => w.includes(`(${id})`)), ...(marked.json.notes?.[id] ?? []).map((n) => `re-plan request of ${n.by}: ${n.change}`)];
+  const carried = [...warnings.filter((w) => w.includes(`(${id})`)), ...(marked.json.notes?.[id] ?? []).map((n) => n.kind === "note" ? `note for this plan from ${n.by} (not a re-plan): ${n.path ? `${n.path} — ` : ""}${n.change}` : `re-plan request of ${n.by}: ${n.change}`)];
   const { result: r, reason } = await plannerCall(`planner:${id}`, `plan-${id}`, "write", { id, entry, wave, sameWave, wiringText, carried, digest: freezeHash }, { judges: await plansJudges([id]) });
   if (fatal(reason)) return { stop: failedCall(`planner ${id}`, reason) };
   if (ownerMarker(r)) return { stop: ownerStop("Plan", r, [id]) };

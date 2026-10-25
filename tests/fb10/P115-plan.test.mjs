@@ -20,15 +20,18 @@ const flow = async (root, argv, input) => {
   return { code, json: JSON.parse(lines.at(-1)) };
 };
 
-test("P115 115 F1 a planner that marks an earlier plan has it planned again before the checker", async () => {
+test("P115 115 F1 a same-wave plan_changes mark is planned again before the checker", async () => {
+  // Kit feedback W21: a later wave no longer marks an earlier plan. The re-plan-before-checker of 115 F1 stays for a
+  // same-wave mark whose path the target owns.
   const w = makeWorld();
+  const rows = [{ id: "01-01", wave: 1 }, { id: "01-02", wave: 1 }];
   const overrides = {
     "plan-01-02": () => {
-      w.write(`${PD}/01-02-PLAN.md`, planText("01-02", { wave: 2, depends: ["01-01"] }));
-      return { marker: "## PLANNING COMPLETE", plan_changes: [{ plan: "01-01", change: "PaseoNavigator gains openHostSettings" }] };
+      w.write(`${PD}/01-02-PLAN.md`, planText("01-02", { wave: 1 }));
+      return { marker: "## PLANNING COMPLETE", plan_changes: [{ plan: "01-01", path: "src/01-01/nav.dart", change: "PaseoNavigator gains openHostSettings" }] };
     },
   };
-  const r = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, args: { phaseDir: PD, planReview: false }, agent: plannerResponder(w, { overrides }) });
+  const r = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, args: { phaseDir: PD, planReview: false }, agent: plannerResponder(w, { rows, overrides }) });
   assert.equal(r.result.status, "planned", JSON.stringify(r.result));
   const first = planCalls(r, "01-01");
   assert.equal(first.length, 2, `01-01 planned twice, got ${labels(r).join(", ")}`);
@@ -36,26 +39,28 @@ test("P115 115 F1 a planner that marks an earlier plan has it planned again befo
   const at = (c) => r.calls.indexOf(c);
   const plan02 = r.calls.find((c) => c.opts.label === "plan-01-02");
   const checker = r.calls.find((c) => String(c.opts.label).startsWith("checker-"));
-  assert.ok(at(first[0]) < at(plan02) && at(plan02) < at(first[1]) && at(first[1]) < at(checker), labels(r).join(", "));
+  assert.ok(at(plan02) < at(first[1]) && at(first[1]) < at(checker), labels(r).join(", "));
   assert.equal(w.events.filter((e) => e.startsWith("handoff")).length, 1);
 });
 
 test("P115 115 F2 the checker does not start when a re-plan mark is still open after maxSkeletonPasses", async () => {
+  // Kit feedback W21: the bound still stops a same-wave ping-pong. A cross-wave plan_changes is not a mark.
   const w = makeWorld();
+  const rows = [{ id: "01-01", wave: 1 }, { id: "01-02", wave: 1 }];
   const write = (id, wave) => w.write(`${PD}/${id}-PLAN.md`, planText(id, { wave }));
   let planned = 0;
   const overrides = {
     "plan-01-01": () => {
       planned += 1;
       write("01-01", 1);
-      return planned > 1 ? { marker: "## PLANNING COMPLETE", plan_changes: [{ plan: "01-02", change: "follow the new range" }] } : { marker: "## PLANNING COMPLETE" };
+      return planned > 1 ? { marker: "## PLANNING COMPLETE", plan_changes: [{ plan: "01-02", path: "src/01-02/range.js", change: "follow the new range" }] } : { marker: "## PLANNING COMPLETE" };
     },
     "plan-01-02": () => {
-      write("01-02", 2);
-      return { marker: "## PLANNING COMPLETE", plan_changes: [{ plan: "01-01", change: "add the method" }] };
+      write("01-02", 1);
+      return { marker: "## PLANNING COMPLETE", plan_changes: [{ plan: "01-01", path: "src/01-01/method.js", change: "add the method" }] };
     },
   };
-  const r = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, args: { phaseDir: PD, planReview: false, maxSkeletonPasses: 1 }, agent: plannerResponder(w, { overrides }) });
+  const r = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, args: { phaseDir: PD, planReview: false, maxSkeletonPasses: 1 }, agent: plannerResponder(w, { rows, overrides }) });
   assert.deepEqual([r.result.status, r.result.stage], ["needs-owner", "Plans"], JSON.stringify(r.result));
   assert.equal(r.result.answer.verb, "rerun");
   assert.ok(r.result.replan?.length, JSON.stringify(r.result.replan));

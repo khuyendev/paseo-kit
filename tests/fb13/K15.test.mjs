@@ -104,7 +104,8 @@ test("K15 W16 a planner's owns are its own: no ownership stop; a SOURCE AUDIT st
   assert.equal(ok.r.result.status, "planned", JSON.stringify(ok.r.result));
   const prompt = ok.r.calls.find((c) => c.opts.label === "plan-01-01").prompt;
   assert.ok(prompt.includes('owns from the outline (put them in the plan frontmatter and add every path your tasks change that they lack): ["Path:src/01-01/"]'), prompt);
-  assert.ok(prompt.includes("Owned by other plans of wave 1 (never in this plan's owns; a change one of them needs goes to its plan in plan_changes): 01-02 Path:src/01-02/"), prompt);
+  assert.ok(prompt.includes("Owned by other plans of wave 1 (never in this plan's owns; a change one of them needs goes to its plan in plan_changes, same wave only): 01-02 Path:src/01-02/"), prompt);
+  assert.match(prompt, /A path an earlier wave's plan owns is changed in this plan/);
   assert.match(prompt, /SOURCE AUDIT is a requirement, decision or research item no plan covers; ownership never is/);
   assert.doesNotMatch(prompt, /owns_changes|repeat exactly/);
   const audit = await run({ "plan-01-01": () => ({ marker: "SOURCE AUDIT", summary: "which source?", plans: ["keep", "split"] }) });
@@ -119,7 +120,8 @@ test("K15 W16 the planner prompts name the plan's own owns, and decide --outline
   const revise = planPrompt(root, "revise", { ctx, plans: [`${PD}/01-01-PLAN.md`], issues: [], shows: [{ id: "01-01", show: { plan: "01-01", produces: [{ structured: true, symbol: "S", kind: "method", file: "src/a.js", signature: "void s()" }], consumes: [], consumers: {} } }], key: "freeze", digest: "f" });
   assert.match(revise.text, /decide --outline/);
   const write = planPrompt(root, "write", { ctx, id: "01-01", entry: { id: "01-01", owns: ["Path:src/a.js"] }, wiringText: "", carried: [], contract: { show: { produces: [], consumes: [] } }, digest: "f" });
-  assert.match(write.text, /add to it every path its tasks change, unless another plan of its wave owns the path/);
+  assert.match(write.text, /add to it every path its tasks change, unless another plan of the same wave owns the path/);
+  assert.match(write.text, /plan_changes is same-wave only/);
   assert.match(write.text, /producer order is an outline decision/);
   assert.doesNotMatch(write.text, /owns_changes/);
 });

@@ -16,16 +16,21 @@
 //                  the former contract gate is kept and never read
 //   seen, accepted the forceProceed issues the instance met, and what its override accepted (item 71)
 //   changes        the former contract gate's changes of the run; cleared by a new run, never written
-//   replan         per plan, the changes other planners asked of it (a reply's plan_changes, item 99 F3) and the instance whose
-//                  planner was given them; open across runs until a planner was given them and the plan was recorded (plan-replan)
+//   replan         per plan, a same-wave plan_changes whose owns hold the path (item 99 F3, kit feedback W21) and the instance
+//                  whose planner was given them; open across runs until a planner was given them and the plan was recorded
+//   notes          per plan, a later wave's plan_changes, or one from a caller that is not a plan (kit feedback W21): not a
+//                  re-plan mark. Handed when the plan is planned and closed once that plan is recorded (plan-mark). A plan
+//                  already recorded is not planned again for a note; it reads the note when it is planned because its key changed
 // A verb call names {run, part, step, ops}; `step` is an id the workflow gives in a fixed order, so the fold of a log is a function
 // of the ops sent: a resumed run that sends the same ops gets the same answers. The same step sent again with the same ops is
 // answered from the log without a write; with other ops it replaces its entry in place.
 import fs from "node:fs";
 import path from "node:path";
 import { withFileLock } from "../../harness/gsd/common.mjs";
+import { parseOutline } from "../../harness/gsd/outline.mjs";
 import { readJsonIf, writeJsonAtomic } from "../../harness/lib/io.mjs";
 import { resolveInside } from "../../harness/lib/paths.mjs";
+import { owned, ownsPrefixes } from "./flow-owns.mjs";
 
 export const PLAN_STATE_FILE = "plan-progress.json";
 export const PLAN_STATE_VERSION = 1;
@@ -39,7 +44,7 @@ const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const fail = (why) => { throw Object.assign(new Error(why), { refused: true }); };
 
 function fresh() {
-  return { version: PLAN_STATE_VERSION, rev: 0, run: null, instance: 0, since: 0, open: false, force: null, settings: {}, plans: {}, outline: null, logs: {}, seen: [], accepted: null, changes: [], replan: {} };
+  return { version: PLAN_STATE_VERSION, rev: 0, run: null, instance: 0, since: 0, open: false, force: null, settings: {}, plans: {}, outline: null, logs: {}, seen: [], accepted: null, changes: [], replan: {}, notes: {} };
 }
 const instanceOf = (st) => `${st.run}#${st.instance}`;
 // The instance number of a mark of this run, else null.
@@ -58,6 +63,7 @@ function check(data, file) {
   if (data.seen !== undefined && !Array.isArray(data.seen)) bad("seen is not a list");
   if (data.changes !== undefined && !Array.isArray(data.changes)) bad("changes is not a list");
   if (data.replan !== undefined && (!isObj(data.replan) || Object.values(data.replan).some((r) => !isObj(r) || !Array.isArray(r.notes)))) bad("replan is not {<id>: {notes, given}}");
+  if (data.notes !== undefined && (!isObj(data.notes) || Object.values(data.notes).some((r) => !isObj(r) || !Array.isArray(r.notes)))) bad("notes is not {<id>: {notes, given}}");
   if (data.instance !== undefined && !(Number.isInteger(data.instance) && data.instance >= 0)) bad("instance is not a count");
 }
 
@@ -469,36 +475,129 @@ export function planOutline(root, phaseDir, { run, inputs, sha } = {}) {
 }
 
 /** plan-mark {run, plans, stage: planned|recorded}: a planner of this instance writes these plans, or the instance recorded them.
- * Item 99 F3: `planned` hands the plans' open replan notes to that planner (answered as `notes`); `recorded` closes handed ones. */
+ * Item 99 F3: `planned` hands the plans' open replan notes to that planner (answered as `notes`); `recorded` closes handed ones.
+ * Kit feedback W21: a later-wave note (kind `note`) is handed and closed the same way, and is not a re-plan mark. */
 export function planMark(root, phaseDir, { run, plans, stage } = {}) {
   return update(root, phaseDir, (st) => {
     if (st.run !== run) fail(`plan-mark: ${PLAN_STATE_FILE} belongs to run ${st.run ?? "none"}, not ${run}`);
     if (!PLAN_STAGES.includes(stage)) fail(`stage must be one of ${PLAN_STAGES.join(", ")}, not ${stage}`);
     if (!Array.isArray(plans) || !plans.length || plans.some((p) => !PLAN_ID.test(String(p)))) fail("plans is a non-empty list of plan ids NN-MM");
-    const notes = Object.fromEntries(plans.filter((p) => st.replan[p]).map((p) => [p, st.replan[p].notes]));
+    const linesOf = (p) => [...(st.replan[p]?.notes ?? []), ...(st.notes?.[p]?.notes ?? []).map((n) => ({ ...n, kind: "note" }))];
+    const notes = Object.fromEntries(plans.filter((p) => linesOf(p).length).map((p) => [p, linesOf(p)]));
     const handOver = stage === "planned" ? plans.filter((p) => st.replan[p] && st.replan[p].given !== instanceOf(st)) : [];
     const close = stage === "recorded" ? plans.filter((p) => st.replan[p]?.given) : [];
-    if (!handOver.length && !close.length && plans.every((p) => st.plans[p]?.[stage] === instanceOf(st))) return { write: false, reply: { plans: st.plans, notes } };
+    const noteHand = stage === "planned" ? plans.filter((p) => st.notes?.[p] && st.notes[p].given !== instanceOf(st)) : [];
+    const noteClose = stage === "recorded" ? plans.filter((p) => st.notes?.[p]?.given) : [];
+    if (!handOver.length && !close.length && !noteHand.length && !noteClose.length && plans.every((p) => st.plans[p]?.[stage] === instanceOf(st))) return { write: false, reply: { plans: st.plans, notes } };
     st.plans = { ...st.plans };
     for (const p of plans) st.plans[p] = { ...(st.plans[p] ?? {}), [stage]: instanceOf(st) };
     st.replan = { ...st.replan };
     for (const p of handOver) st.replan[p] = { ...st.replan[p], given: instanceOf(st) };
     for (const p of close) delete st.replan[p];
+    if (noteHand.length || noteClose.length) {
+      st.notes = { ...(st.notes ?? {}) };
+      for (const p of noteHand) st.notes[p] = { ...st.notes[p], given: instanceOf(st) };
+      for (const p of noteClose) delete st.notes[p];
+    }
     return { reply: { plans: st.plans, notes } };
   });
 }
 
+// One plan_changes note on `replan` (a mark) or `notes` (not a mark). The same by+change again writes nothing. A new note
+// clears `given`, so recording the plan cannot drop a note its planner was not given.
+function addEntry(st, key, plan, by, change, extra = null) {
+  const cur = st[key]?.[plan] ?? { notes: [], given: null };
+  if (cur.notes.some((n) => n.by === by && n.change === change)) return false;
+  const note = extra && Object.keys(extra).length ? { by, change, ...extra } : { by, change };
+  st[key] = { ...(st[key] ?? {}), [plan]: { notes: [...cur.notes, note], given: null } };
+  return true;
+}
+
+const cleanPath = (v) => {
+  if (typeof v !== "string") return "";
+  let p = v.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+  if (p.startsWith("Path:")) p = p.slice("Path:".length).trim();
+  return p;
+};
+
+// The outline's rows and each plan's manifest owns, for routing plan_changes. Empty when the outline is not written yet.
+function readPhasePlans(root, phaseDir, nn) {
+  const dir = resolveInside(root, phaseDir);
+  let rows = [];
+  try { rows = parseOutline(fs.readFileSync(path.join(dir, `${nn}-PLAN-OUTLINE.md`), "utf8")).rows ?? []; } catch { /* not written yet */ }
+  let manifest = null;
+  try { manifest = readJsonIf(path.join(dir, `${nn}-PLAN-OUTLINE.manifest.json`), null); } catch { manifest = null; }
+  const entries = Array.isArray(manifest?.plans) ? manifest.plans : [];
+  return rows.filter((r) => r?.id).map((r) => ({ id: r.id, wave: Number(r.wave) || 1, owns: entries.find((p) => p?.id === r.id)?.owns ?? [] }));
+}
+
+/** Route a planner reply's plan_changes (kit feedback W21). A mark only when the caller and the target are plans of the
+ * same wave and the target's owns hold `path`. An earlier wave is logged, not stored. A later wave, or a caller that is
+ * not a plan of the phase, is a note. `holds(owns, path)` is the owns match. */
+export function routePlanChanges({ nn, session, by, changes, plans, holds }) {
+  const byId = new Map((Array.isArray(plans) ? plans : []).map((p) => [p.id, p]));
+  const sourceId = /^planner:(.+)$/.exec(String(session ?? ""))?.[1] ?? "";
+  const source = byId.get(sourceId) ?? null;
+  const marked = [];
+  const noted = [];
+  const logs = [];
+  for (const c of Array.isArray(changes) ? changes : []) {
+    const plan = String(c?.plan ?? "");
+    const change = typeof c?.change === "string" ? c.change.trim() : "";
+    const file = cleanPath(c?.path);
+    if (!change || !PLAN_ID.test(plan) || !String(nn ?? "") || !plan.startsWith(`${nn}-`) || sourceId === plan) continue;
+    const target = byId.get(plan) ?? null;
+    if (source && target && Number(source.wave) === Number(target.wave)) {
+      if (file && holds(target.owns ?? [], file)) {
+        marked.push({ plan, by, change, path: file });
+        logs.push(`plan ${plan} marked for re-planning by ${by}: ${change}`);
+      } else logs.push(`plan_changes for ${plan} is not a re-plan mark (${by}): ${file || "no path"} is not in its owns`);
+      continue;
+    }
+    if (source && target && Number(target.wave) < Number(source.wave)) {
+      logs.push(`plan_changes for earlier-wave plan ${plan} is not a re-plan mark (${by}): ${change}`);
+      continue;
+    }
+    if ((source && target && Number(target.wave) > Number(source.wave)) || !source) {
+      noted.push({ plan, by, change, ...(file ? { path: file } : {}) });
+      logs.push(`plan ${plan} noted for its planner by ${by} (${source && target ? "later wave, " : ""}not a re-plan): ${change}`);
+      continue;
+    }
+    logs.push(`plan_changes names ${plan}, which is not a plan of this outline (${by}): not a re-plan mark`);
+  }
+  return { marked, noted, logs };
+}
+
+/** plan-changes {run, nn, session, by, changes}: kit feedback W21. Writes a same-wave mark (`replan`) or a later-wave note
+ * (`notes`). Reads the outline on disk for waves and owns. The same by+change again writes nothing. */
+export function planChanges(root, phaseDir, { run, nn, session, by, changes } = {}) {
+  const list = Array.isArray(changes) ? changes : [];
+  if (!list.length) return { status: "ok", marked: [], noted: [], logs: [] };
+  if (typeof run !== "string" || !run || typeof nn !== "string" || !nn || typeof by !== "string" || !by.trim()) return { status: "refused", reason: "plan-changes needs run, nn and by", code: 1 };
+  const prefixes = ownsPrefixes(root);
+  const route = routePlanChanges({ nn, session, by, changes: list, plans: readPhasePlans(root, phaseDir, nn), holds: (owns, file) => owned(file, owns, prefixes) });
+  const reply = { marked: [...new Set(route.marked.map((m) => m.plan))], noted: [...new Set(route.noted.map((n) => n.plan))], logs: route.logs };
+  if (!route.marked.length && !route.noted.length) return { status: "ok", ...reply };
+  return update(root, phaseDir, (st) => {
+    if (st.run !== run) fail(`plan-changes: ${PLAN_STATE_FILE} belongs to run ${st.run ?? "none"}, not ${run}`);
+    let wrote = false;
+    for (const m of route.marked) if (addEntry(st, "replan", m.plan, m.by, m.change)) wrote = true;
+    for (const n of route.noted) if (addEntry(st, "notes", n.plan, n.by, n.change, n.path ? { path: n.path } : null)) wrote = true;
+    return wrote ? { reply } : { write: false, reply };
+  });
+}
+
 /** plan-replan {run, plan, by, change}: item 99 F3, a planner (call `by`) needs `change` in another plan: the plan is planned again,
- * with the note, before the run hands off. The same note again (a replayed reply) changes nothing. */
+ * with the note, before the run hands off. The same note again (a replayed reply) changes nothing. The composition routes a
+ * reply through plan-changes (same wave only, kit feedback W21); this verb still writes one mark. */
 export function planReplan(root, phaseDir, { run, plan, by, change } = {}) {
   return update(root, phaseDir, (st) => {
     if (st.run !== run) fail(`plan-replan: ${PLAN_STATE_FILE} belongs to run ${st.run ?? "none"}, not ${run}`);
     if (!PLAN_ID.test(String(plan ?? ""))) fail(`plan-replan needs a plan id NN-MM, not ${plan}`);
     if (![by, change].every((v) => typeof v === "string" && v.trim())) fail("plan-replan needs by (the call) and change (what the plan needs)");
-    const cur = st.replan[plan] ?? { notes: [], given: null };
-    if (cur.notes.some((n) => n.by === by && n.change === change)) return { write: false, reply: { plan, open: Object.keys(st.replan).sort() } };
-    st.replan = { ...st.replan, [plan]: { notes: [...cur.notes, { by, change }], given: null } };
-    return { reply: { plan, open: Object.keys(st.replan).sort() } };
+    const open = () => Object.keys(st.replan).sort();
+    if (!addEntry(st, "replan", plan, by, change)) return { write: false, reply: { plan, open: open() } };
+    return { reply: { plan, open: open() } };
   });
 }
 

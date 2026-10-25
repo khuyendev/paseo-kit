@@ -681,8 +681,9 @@ error, `{status: "error", error}`); `ph gsd` verbs exit 0, 1, 66 (nothing matche
 | `plan-state` | `<phaseDir>` | the typed planning state | none |
 | `plan-run` | `<phaseDir>`, `{run, settings, force}` | `{status, resumed?, ...}` | `plan-progress.json` (single writer) |
 | `plan-end` | `<phaseDir>`, `{run}` | `{status}` | `plan-progress.json` |
-| `plan-mark` | `<phaseDir>`, `{run, plans, stage: planned\|recorded}` | `{status, notes}` (the open replan notes of the plans) | `plan-progress.json` |
+| `plan-mark` | `<phaseDir>`, `{run, plans, stage: planned\|recorded}` | `{status, notes}` (the open replan notes of the plans, plus later-wave notes with `kind: "note"`; kit feedback W21) | `plan-progress.json` |
 | `plan-replan` | `<phaseDir>`, `{run, plan, by, change}` | `{status, plan, open}` | `plan-progress.json` (`replan`, kit feedback 99 F3) |
+| `plan-changes` | `<phaseDir>`, `{run, nn, session, by, changes}` | `{marked, noted, logs}`: a reply's `plan_changes`. A plan of the same wave whose owns hold `path` is marked (`replan`). An earlier-wave plan is not a mark (logged; the planner makes the change in its own owns). A later-wave plan, or a caller that is not a plan, is a note (`notes`) read when that plan is planned, and does not re-plan a plan already recorded (kit feedback W21) | `plan-progress.json` (`replan` or `notes`) |
 | `plan-replan-drain` | `<phaseDir>`, `{run, scope, pass, max}` | `{act: clear\|replan\|stop, open, log?, reason?}`: open re-plan marks of `scope`; `replan` while `pass` ≤ `max` (`maxSkeletonPasses`), `stop` once that bound is spent (the checker does not start; answer `rerun`), `clear` with none open (kit feedback 115 F1/F2) | none (reads `plan-progress.json`) |
 | `plan-outline` | `<phaseDir>`, `{run, inputs, sha}` | `{status}` | `plan-progress.json` |
 | `plan-checker`, `plan-realloc`, `plan-recheck` | `<phaseDir>`, `{run, part, step, ops}` | `{status, log}` | `plan-progress.json` (op log per part) |
