@@ -8,8 +8,11 @@ import { guessPath } from "./guess.mjs";
 import { readRanges } from "./reader.mjs";
 import { absolutePath, canonicalPath, pathKey } from "./targets.mjs";
 import { validateArgs } from "./tools.mjs";
+import { assertWorktreeWrite, pathBase } from "./worktree.mjs";
 
-function checksFor({ cwd, method, args }, store) {
+function checksFor(request, store) {
+  const { method, args } = request;
+  const cwd = pathBase(request);
   const checks = new Map();
   const add = (abs, tool, input = {}) => {
     const real = canonicalPath(abs);
@@ -28,6 +31,7 @@ function checksFor({ cwd, method, args }, store) {
   };
   const editTarget = (value, edits) => {
     const abs = absolutePath(value, cwd);
+    assertWorktreeWrite(abs, request.worktree, value);
     add(abs, "Read");
     for (const e of edits.length ? edits : [{}]) add(abs, "Edit", { old_string: e.oldText ?? "", new_string: e.newText ?? "" });
     parents(abs);
@@ -44,6 +48,7 @@ function checksFor({ cwd, method, args }, store) {
   } else if (method === "write_multiple_files") {
     for (const f of args.files) {
       const abs = absolutePath(f.path, cwd);
+      assertWorktreeWrite(abs, request.worktree, f.path);
       add(abs, "Read");
       add(abs, "Write", { content: f.content });
       parents(abs);
@@ -93,6 +98,7 @@ export function executeRequest(request, store, plan, env = process.env, journal 
   };
   // FTOL-17: the project's read_limits per request; an invalid overlay fails this call only
   const limits = loadConfig(discoverConfigRoot(request.cwd, env)).read_limits;
-  const out = HANDLERS[request.method](request.args, { cwd: request.cwd, limits, guard, store, journal });
+  // Relative paths use the worktree when the agent has one; config discovery stays on the session cwd (kit feedback 128).
+  const out = HANDLERS[request.method](request.args, { cwd: pathBase(request), limits, guard, store, journal });
   return typeof out === "string" ? { text: out } : out;
 }

@@ -5,7 +5,11 @@ import path from "node:path";
 import { loadConfig } from "../config.mjs";
 import { errText } from "../lib/cli.mjs";
 import { id8, samePath } from "../lib/paths.mjs";
+import { noteDaemonCwd } from "../paseo-client/index.mjs";
+import { runScratch } from "../runtime/scratch.mjs";
+import { readPorcelain } from "../runtime/worktrees.mjs";
 import { createCapacity } from "./admission.mjs";
+import { mainCheckoutDrift } from "./checkout.mjs";
 import { createRetier } from "./retier.mjs";
 import { parseReply } from "./schema.mjs";
 import { createWatchdog } from "./watchdog.mjs";
@@ -26,7 +30,10 @@ export function schemaRetryPrompt(errors, schema) {
  * session: paseo-client Session; runtime: the runtime-bridge exports; onAdopt({agentId, session, fromRun}) records an
  * adopted session agent in run.json before the next live call (FLOW-48).
  */
-export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunId, out, clock, onAdopt }) {
+export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunId, out, clock, onAdopt, runDir }) {
+  // Kit feedback 129: one scratch dir for every agent of this run, created before each agent starts.
+  const scratch = runScratch(runDir ?? path.join(root, "_workspace", "_runs", runId));
+  const runsDir = path.dirname(runDir ?? path.dirname(scratch));
   const watchdog = createWatchdog({ session, cfg, clock, out, root });
   const capacity = createCapacity({ session, cfg, clock, out, root });
   const retier = createRetier({ session, runtime, root, out, clock });
@@ -154,6 +161,9 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
     let newWorktree = false;
     let abandoned = false;
     let ok = false;
+    // Kit feedback 128 F3: porcelain of the main checkout from just after the worktree exists until the call returns.
+    let beforeCheckout = null;
+    let driftOnce = null;
     // The value settle journals before it archives. Usage is snapped here, while the agent can still be read (INV-15).
     let outcome = null;
     const deliver = (value) => (outcome = value);
@@ -170,10 +180,24 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
       return { tokens: u.output, usage: { ...u, costUsd: costUsd ?? null, reportedCostUsd: now.reportedCostUsd ?? null } };
     };
     const durationS = () => Math.round((clock.now() - t0) / 1000);
+    // Logged once, when the call's result is built. No worktree: nothing to compare. A git failure names itself and sets no field.
+    const checkoutField = () => {
+      if (driftOnce) return driftOnce;
+      if (!worktree) return (driftOnce = {});
+      const drift = mainCheckoutDrift(root, beforeCheckout, { selfId: runId, runsDir, worktreeDir: latest.worktree_dir || cfg.worktree_dir });
+      if (drift.error) {
+        out(`log warning: main checkout status could not be read while ${label} ran: ${drift.error}`);
+        return (driftOnce = {});
+      }
+      if (!drift.files.length) return (driftOnce = {});
+      const foreign = drift.possiblyForeign.length ? " (possibly foreign)" : "";
+      out(`log warning: main checkout changed while ${label} ran: ${drift.files.join(", ")}${foreign}`);
+      return (driftOnce = { mainCheckout: { files: drift.files, possiblyForeign: drift.possiblyForeign } });
+    };
     // The model is the one the agent runs on when the call ends; a retier switch of the call is listed in retiers (F45B).
     const result = (status, fields) => ({
       status, agentId, model: tracked?.model ?? identity.model, ...usageOf(), durationS: durationS(), worktreePath: worktree?.path ?? null, ...(worktree ? { worktree } : {}),
-      ...(tracked?.switches.length ? { retiers: tracked.switches } : {}), ...fields,
+      ...(tracked?.switches.length ? { retiers: tracked.switches } : {}), ...checkoutField(), ...fields,
     });
     // opts.timeoutS bounds the whole call (all turns of it); at the deadline the call ends null and the agent is archived.
     const deadline = opts.timeoutS !== undefined ? t0 + opts.timeoutS * 1000 : null;
@@ -243,7 +267,7 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
     async function create(text, outputSchema) {
       if (expired()) throw late();
       const agent = await bounded(
-        session.createAgent({ sel, prompt: text, title: `${workflowName}:${label}`, name: label, swarm: workflowName, run: runId, cwd, outputSchema, readOnly }),
+        session.createAgent({ sel, prompt: text, title: `${workflowName}:${label}`, name: label, swarm: workflowName, run: runId, cwd, outputSchema, readOnly, worktree: worktree?.path, scratch }),
         (started) => {
           // A create still running may start its agent in the worktree after the call ended, so settle keeps the worktree.
           abandoned = true;
@@ -251,6 +275,7 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
         },
       );
       agentId = agent.id;
+      noteDaemonCwd(session, agent, cwd, out);
       tracked = retier.follow(agentId, label, identity);
       journalAgent?.(agentId);
       admission?.started?.(agentId);
@@ -273,6 +298,7 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
         }
       }
       cwd = worktree ? worktree.path : opts.cwd ? path.resolve(root, opts.cwd) : root;
+      if (worktree) beforeCheckout = readPorcelain(root);
       const workdir = !worktree && !samePath(cwd, root) ? cwd : null;
       primed = !prior && Boolean(def) && cfg.prime_role === "two-turn";
       // Session agents and primed agents get the schema as prompt text; only a fresh unprimed agent gets it natively.
@@ -299,11 +325,12 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
         // Later prompts of a session carry the run tag so run-stats attributes the turn to this run (FLOW-48).
         const continuation = `${task.trim()}\n\nRun ${runId} #${n} (bookkeeping only; ignore).`;
         const resumedPrompt = fullPrompt();
-        const fresh = { sel, prompt: resumedPrompt, title: `${workflowName}:${label}`, name: label, swarm: workflowName, run: runId, cwd, readOnly };
+        const fresh = { sel, prompt: resumedPrompt, title: `${workflowName}:${label}`, name: label, swarm: workflowName, run: runId, cwd, readOnly, worktree: worktree?.path, scratch };
         const r = await bounded(session.resumeSend(agentId, { sel, prompt: continuation, create: fresh }), (started) => started.then((x) => x.created && archiveLate(x.agent.id), archiveLateError));
         out(`agent prompt #${n} ${label} ${(r.created ? resumedPrompt : continuation).length} chars`);
         admission?.started?.(r.agent.id);
         if (r.created) {
+          noteDaemonCwd(session, r.agent, cwd, out);
           wd?.disarm();
           // The daemon forgot the session agent: it is no longer live, so it stops following the overlay.
           retier.release(agentId);

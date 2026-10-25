@@ -62,13 +62,21 @@ async function permission($: EngineInterface, check: Check) {
   }
 }
 
-export function suppliedChecks(method: string, args: any): Check[] {
+// A relative path is checked against the worktree, matching where the backend will write it (kit feedback 128).
+function rooted(filePath: unknown, worktree: string): unknown {
+  if (!worktree || typeof filePath !== 'string' || !filePath) return filePath
+  if (filePath === '~' || filePath.startsWith('~/') || filePath.startsWith('~\\')) return filePath
+  if (filePath.startsWith('/') || filePath.startsWith('\\') || /^[a-zA-Z]:[\\/]/.test(filePath)) return filePath
+  return `${worktree.replace(/[\\/]+$/, '')}/${filePath.replace(/\\/g, '/')}`
+}
+
+export function suppliedChecks(method: string, args: any, worktree = ''): Check[] {
   const checks: Check[] = []
   if (args.continuation !== undefined || args.receipt !== undefined) return checks // private recovery, no target access
-  const read = (file_path: unknown) => checks.push({ tool: 'Read', input: { file_path } })
-  const edit = (file_path: unknown, old_string: unknown, new_string: unknown) => checks.push({ tool: 'Edit', input: { file_path, old_string: old_string ?? '', new_string: new_string ?? '' } })
+  const read = (file_path: unknown) => checks.push({ tool: 'Read', input: { file_path: rooted(file_path, worktree) } })
+  const edit = (file_path: unknown, old_string: unknown, new_string: unknown) => checks.push({ tool: 'Edit', input: { file_path: rooted(file_path, worktree), old_string: old_string ?? '', new_string: new_string ?? '' } })
   if (method === 'read_ranges') for (const r of args.ranges ?? []) read(r?.path)
-  else if (method === 'write_multiple_files') for (const f of args.files ?? []) { read(f?.path); checks.push({ tool: 'Write', input: { file_path: f?.path, content: f?.content ?? '' } }) }
+  else if (method === 'write_multiple_files') for (const f of args.files ?? []) { read(f?.path); checks.push({ tool: 'Write', input: { file_path: rooted(f?.path, worktree), content: f?.content ?? '' } }) }
   else {
     for (const f of args.files ?? []) { read(f?.path); for (const e of f?.edits ?? []) edit(f?.path, e?.oldText, e?.newText) }
     for (const fx of args.fixes ?? []) if (fx?.path !== undefined) { read(fx.path); edit(fx.path, fx.oldText, fx.newText) }
@@ -99,13 +107,14 @@ async function serve($: EngineInterface, method: string, e: any) {
   if (e.agentId) return { deny: NATIVE_CHILD }
   const cwd = await $.session.cwd()
   const session = await $.session.id()
+  const worktree = ((await $.env.get('PASEO_HARNESS_WORKTREE')) ?? '').trim()
   const args: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(e)) if (!EVENT_KEYS.includes(key)) args[key] = value
   let stage: any, backendPath = '', executeCalled = false
   try {
-    for (const check of suppliedChecks(method, args)) await permission($, check)
+    for (const check of suppliedChecks(method, args, worktree)) await permission($, check)
     backendPath = await backend($, cwd)
-    stage = await transport($, backendPath, { action: 'stage', session, cwd, method, args }, cwd)
+    stage = await transport($, backendPath, { action: 'stage', session, cwd, ...(worktree ? { worktree } : {}), method, args }, cwd)
     if (!stage.continuation) {
       await nativeTicket($, backendPath, stage, '--plan')
       const plan = await transport($, backendPath, { action: 'collect', phase: 'plan', session, ticket: stage.ticket }, cwd)

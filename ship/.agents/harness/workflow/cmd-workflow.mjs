@@ -11,6 +11,7 @@ import { pidAlive } from "../lib/proc.mjs";
 import { runWorkflow } from "./engine.mjs";
 import { RUN_FILES, STOP_AT, checkRunId, loadInFlight, loadJournalCache, newRunId, parseBudget, readJournal, readStopRequest, runsDirOf, runsDirSuffix } from "./journal.mjs";
 import { METRICS_REL, appendRecords, runRecord } from "./metrics.mjs";
+import { removeScratch, runScratch } from "../runtime/scratch.mjs";
 import { createPaseoHost } from "./runner.mjs";
 import { runtime as kitRuntime } from "./runtime-bridge.mjs";
 import { parseScript } from "./script.mjs";
@@ -261,7 +262,7 @@ async function runForeground(ctx, p) {
     const { session } = p;
     const caller = session.requireCaller();
     host = createPaseoHost({
-      session, cfg: ctx.cfg, runtime: p.runtime, root: ctx.root, runId: p.runId, parentRunId: ctx.opts.resume ?? null, out, clock: ctx.clock,
+      session, cfg: ctx.cfg, runtime: p.runtime, root: ctx.root, runId: p.runId, runDir: p.runDir, parentRunId: ctx.opts.resume ?? null, out, clock: ctx.clock,
       onAdopt: (entry) => {
         info = { ...info, adopted: [...(info.adopted ?? []), entry] };
         writeJsonAtomic(runFile, info);
@@ -295,7 +296,15 @@ async function runForeground(ctx, p) {
     if (paused) {
       out(`workflow paused ${p.runId}: ${resultFile} (${typeof r.result.reason === "string" ? `${r.result.reason}; ` : ""}${stats}${tail})`);
       out(`next: ${typeof r.result.answer?.command === "string" ? r.result.answer.command : `continue with \`${ctx.ph} workflow --resume ${p.runId} --detach${runsDirSuffix(ctx.root, p.runsDir)}\``}`);
-    } else out(`workflow done ${p.runId}: ${resultFile} (${stats}${tail})`);
+    } else {
+      // Kit feedback 129: a finished run drops its scratch dir. failed and paused keep it, as they keep the run dir.
+      try {
+        removeScratch(runScratch(p.runDir));
+      } catch (e) {
+        out(`log warning: scratch dir not removed: ${errText(e)}`);
+      }
+      out(`workflow done ${p.runId}: ${resultFile} (${stats}${tail})`);
+    }
     return 0;
   } catch (e) {
     await host?.finish().catch(() => {});

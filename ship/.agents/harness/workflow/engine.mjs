@@ -118,7 +118,7 @@ export async function runWorkflow(o) {
     if (typeof cost === "number") state.costUsd = (state.costUsd ?? 0) + cost;
     const reason = ok ? null : (r.reason ?? "unknown");
     // model is the one the agent runs on when the call ends; retiers lists the switches the call made (F45B).
-    journal({ ...base, agentId: r.agentId ?? null, model: r.model ?? null, status: ok ? "ok" : "null", reason, result: ok ? r.result : null, tokens: r.tokens ?? 0, usage: r.usage ?? null, duration_s: r.durationS ?? null, ...(r.worktree ? { worktree: r.worktree } : {}), ...(r.retiers ? { retiers: r.retiers } : {}) });
+    journal({ ...base, agentId: r.agentId ?? null, model: r.model ?? null, status: ok ? "ok" : "null", reason, result: ok ? r.result : null, tokens: r.tokens ?? 0, usage: r.usage ?? null, duration_s: r.durationS ?? null, ...(r.worktree ? { worktree: r.worktree } : {}), ...(r.retiers ? { retiers: r.retiers } : {}), ...(r.mainCheckout ? { mainCheckout: r.mainCheckout } : {}) });
     out(`agent done #${base.n} ${base.label} ${ok ? "ok" : `null (${reason})`} tokens=${r.tokens ?? 0} cost=${fmtCost(cost)} ${r.durationS ?? "?"}s`);
   }
 
@@ -139,7 +139,7 @@ export async function runWorkflow(o) {
       if (opts.detail === true) {
         const ok = r.status === "ok" || r.status === "cached";
         const worktree = r.worktreePath ?? r.worktree?.path ?? null;
-        return { kind: "json", value: JSON.stringify({ result: ok ? r.result : null, reason: ok ? null : (r.reason ?? "unknown"), agentId: r.agentId ?? null, worktree, durationS: r.durationS ?? 0, model: identity.model ?? null, effort: identity.effort ?? null }) };
+        return { kind: "json", value: JSON.stringify({ result: ok ? r.result : null, reason: ok ? null : (r.reason ?? "unknown"), agentId: r.agentId ?? null, worktree, durationS: r.durationS ?? 0, model: identity.model ?? null, effort: identity.effort ?? null, ...(r.mainCheckout ? { mainCheckout: r.mainCheckout } : {}) }) };
       }
       return r.status === "ok" || r.status === "cached" ? wrap(r.result) : null;
     };

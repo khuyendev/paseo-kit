@@ -3,7 +3,7 @@
 // kit, harness or composition files (`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` of its tree), and no other
 // session may edit a composition script or the overlay while a workflow run of the project is live. Without the
 // boundary the cheapest way past a red gate is to relax it; the harness changes between runs through harness-evolve.
-// The only kit hook that denies a call. An internal error allows it (a hook must not wedge a session); a config that
+// Denies a call (the io guard also denies a native write outside a worktree agent's worktree). An internal error allows it (a hook must not wedge a session); a config that
 // does not load does not open the boundary.
 import fs from "node:fs";
 import path from "node:path";
