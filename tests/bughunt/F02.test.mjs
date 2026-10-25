@@ -18,7 +18,7 @@ const PH = path.join(SHIP_DIR, ".agents", "harness", "ph.mjs");
 const NEXT = ".planning/phases/02-next";
 const plan = (w, runId) => runScript("gsd-plan", { root: w.root, gsd: w.gsd, args: { phaseDir: PHASE_DIR }, runId, agent: plannerResponder(w) });
 const execute = (w, runId) => runScript("gsd-execute", { root: w.root, gsd: w.gsd, args: { phaseDir: PHASE_DIR }, runId, agent: executor(w) });
-const quickWorld = () => makeWorld({ files: { ".planning/ROADMAP.md": "# R\n" } });
+const quickWorld = () => makeWorld({ passCommands: true, files: { ".planning/ROADMAP.md": "# R\n" } });
 const quickAgent = (w) => (p, o) => {
   const planFile = /Write ONE plan (\S+)/.exec(p)?.[1];
   if (planFile) { w.write(planFile,"---\nphase: quick\n---\n<tasks><task><name>t</name><automated>cmd: node -v</automated></task></tasks>\n"); return { marker: "PLANNING COMPLETE" }; }

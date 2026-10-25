@@ -416,6 +416,7 @@
     ".agents/harness/workflow/engine.mjs",
     ".agents/harness/workflow/journal.mjs",
     ".agents/harness/workflow/metrics.mjs",
+    ".agents/harness/workflow/quick-steps.mjs",
     ".agents/harness/workflow/retier.mjs",
     ".agents/harness/workflow/review-stages.mjs",
     ".agents/harness/workflow/runner.mjs",

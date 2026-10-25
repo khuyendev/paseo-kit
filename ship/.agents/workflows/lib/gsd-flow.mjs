@@ -96,6 +96,10 @@ const COMMANDS = {
   "changed-lines": (root, [phaseDir], input) => review.changedLines(root, phaseDir, JSON.parse(input)),
   "quick-dir": (root, [slugSource]) => project.quickDir(root, slugSource),
   "quick-verification": (root, [dir, action]) => project.quickVerification(root, dir, action),
+  // Kit feedback W17: the plan's gate scope, the code it changed, and the resume record.
+  "quick-scope": (root, [dir]) => project.quickScope(root, dir),
+  "quick-changes": (root, [dir]) => project.quickChanges(root, dir),
+  "quick-progress": (root, [dir, action], input) => project.quickProgress(root, dir, action ?? "read", input),
   "forensics-path": (root, _args, input) => project.forensicsPath(root, input),
   // Planning state (kit feedback 87): the one writer of <phaseDir>/plan-progress.json.
   "plan-state": (root, [phaseDir]) => planState.planState(root, phaseDir),
@@ -160,7 +164,7 @@ export const COMMAND_NAMES = Object.keys(COMMANDS);
 
 // Verbs whose handler reads JSON or text from stdin; every other verb never touches stdin, so a person running
 // `gsd-flow.mjs remove <path>` from a shell whose stdin is an open pipe is not left waiting (G088).
-const STDIN = new Set(["write", "append", "append-new", "json-push", "summary-heal", "resume-gate", "transfer", "discard-worktree", "owned-changes", "smoke-due", "schedule-graph", "dirty-owned", "dependency-seed", "owners", "digest", "gate", "test-command", "evidence-check", "check-weakening", "review-scope", "review-record", "prereview-record", "changed-lines", "forensics-path", "plan-run", "plan-mark", "plan-end", "plan-outline", "plan-checker", "plan-realloc", "plan-recheck", "state-plan", "state-shared", "state-request", "state-integration", "state-answer", "state-smoke", "prompt", "exec-args", "exec-setup", "exec-defect", "exec-handoff", "exec-records", "exec-select", "exec-route", "exec-verdict", "exec-fix-allowance", "exec-fix-reply", "exec-fixers", "exec-round-end", "exec-verdicts", "exec-review", "exec-findings", "exec-pause", "exec-groups", "exec-shared-before", "exec-shared-reply", "map-drift", "plan-args", "plan-prompt", "plan-skeleton", "plan-probes", "plan-linked", "plan-realloc-diff", "plan-validation", "accepted-record", "plan-replan-keep", "plan-replan", "plan-replan-drain", "plan-changes", "plan-streams-end", "plan-checker-reply", "plan-dependents", "exec-hand-follow", "exec-hand-names", "exec-hand-seed", "exec-summary-result", "exec-head-move"]);
+const STDIN = new Set(["write", "append", "append-new", "json-push", "summary-heal", "resume-gate", "transfer", "discard-worktree", "owned-changes", "smoke-due", "schedule-graph", "dirty-owned", "dependency-seed", "owners", "digest", "gate", "test-command", "evidence-check", "check-weakening", "review-scope", "review-record", "prereview-record", "changed-lines", "forensics-path", "plan-run", "plan-mark", "plan-end", "plan-outline", "plan-checker", "plan-realloc", "plan-recheck", "state-plan", "state-shared", "state-request", "state-integration", "state-answer", "state-smoke", "prompt", "exec-args", "exec-setup", "exec-defect", "exec-handoff", "exec-records", "exec-select", "exec-route", "exec-verdict", "exec-fix-allowance", "exec-fix-reply", "exec-fixers", "exec-round-end", "exec-verdicts", "exec-review", "exec-findings", "exec-pause", "exec-groups", "exec-shared-before", "exec-shared-reply", "map-drift", "plan-args", "plan-prompt", "plan-skeleton", "plan-probes", "plan-linked", "plan-realloc-diff", "plan-validation", "accepted-record", "plan-replan-keep", "plan-replan", "plan-replan-drain", "plan-changes", "plan-streams-end", "plan-checker-reply", "plan-dependents", "exec-hand-follow", "exec-hand-names", "exec-hand-seed", "exec-summary-result", "exec-head-move", "quick-progress"]);
 export const readsStdin = (cmd) => STDIN.has(cmd);
 
 export async function main(argv, { root = configRoot(), input = "", out = (l) => process.stdout.write(`${l}\n`), env = process.env } = {}) {

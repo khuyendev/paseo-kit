@@ -10,7 +10,7 @@ const Q = ".planning/quick/261020-001-fix";
 const ID = "261020-001";
 const RESEARCH = `${Q}/${ID}-RESEARCH.md`;
 const CONTEXT = `${Q}/${ID}-CONTEXT.md`;
-const quickWorld = (files = {}) => makeWorld({ files: { ".planning/ROADMAP.md": "# Roadmap\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n", ...files }, overlay: { gsd: { commit_policy: { docs: true, code: "per-wave" } } } });
+const quickWorld = (files = {}) => makeWorld({ passCommands: true, files: { ".planning/ROADMAP.md": "# Roadmap\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n", ...files }, overlay: { gsd: { commit_policy: { docs: true, code: "per-wave" } } } });
 const writeResearch = (w) => { w.write(RESEARCH, "report\n"); return "researched"; };
 function quickAgent(w, research) {
   return (_prompt, opts) => {

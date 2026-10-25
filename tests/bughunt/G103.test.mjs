@@ -34,7 +34,7 @@ function agentFor(w, { fixClean = true } = {}) {
   };
 }
 const quickWorld = (structureErrors) => {
-  const w = makeWorld({ files: { ".planning/ROADMAP.md": "# R\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n" } });
+  const w = makeWorld({ passCommands: true, files: { ".planning/ROADMAP.md": "# R\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n" } });
   w.structureErrors = { [PLAN]: structureErrors };
   return w;
 };
