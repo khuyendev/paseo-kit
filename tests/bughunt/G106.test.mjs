@@ -7,7 +7,7 @@ import { lock, lockCheck, unlock } from "../../ship/.agents/workflows/lib/flow-f
 import { NULL, runScript } from "../gsd-flows/host.mjs";
 import { makeWorld, planText } from "../gsd-flows/world.mjs";
 
-const quickWorld = () => makeWorld({ files: { ".planning/ROADMAP.md": "# R\n" } });
+const quickWorld = () => makeWorld({ passCommands: true, files: { ".planning/ROADMAP.md": "# R\n" } });
 const quickAgent = (w, onExec = () => {}) => (p, o) => {
   const plan = /Write ONE plan (\S+)/.exec(p)?.[1];
   if (plan) { w.write(plan, planText("q")); return { marker: "PLANNING COMPLETE" }; }

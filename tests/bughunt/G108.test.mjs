@@ -12,7 +12,7 @@ const RESEARCH = `${Q}/${ID}-RESEARCH.md`;
 const SUMMARY = `${Q}/${ID}-SUMMARY.md`;
 const CONTEXT = `${Q}/${ID}-CONTEXT.md`;
 
-const quickWorld = (files = {}) => makeWorld({ files: { ".planning/ROADMAP.md": "# Roadmap\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n", ...files } });
+const quickWorld = (files = {}) => makeWorld({ passCommands: true, files: { ".planning/ROADMAP.md": "# Roadmap\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n", ...files } });
 // The planner, researcher and executor write their files as the real agents do.
 function writer(w, exec = { taskResults: [{ task: "1", status: "implemented" }] }) {
   return (p, o) => {

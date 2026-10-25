@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { SHIP_DIR } from "../helpers/temp.mjs";
 import { createWorktree } from "../../ship/.agents/harness/runtime/worktrees.mjs";
 import { AGENT_OPTIONS } from "../../ship/.agents/harness/workflow/engine.mjs";
-import { executeSteps, kitHelpers } from "../../ship/.agents/harness/workflow/script.mjs";
+import { executeSteps, kitHelpers, quickSteps } from "../../ship/.agents/harness/workflow/script.mjs";
 
 const WORKFLOWS = path.join(SHIP_DIR, ".agents", "workflows");
 const flowMod = await import(pathToFileURL(path.join(WORKFLOWS, "lib", "gsd-flow.mjs")).href);
@@ -157,6 +157,7 @@ export async function runScript(name, opts) {
       // (THIN.md stage 3) are bound to them and to the runtime.
       ...kit,
       executeSteps: (run) => executeSteps({ ...kit, shell, agent, parallel, log, phase, runId }, run),
+      quickSteps: (run) => quickSteps({ ...kit, shell, agent, parallel, log, phase, runId }, run),
     };
     // As the engine: the body is a function scope inside the globals, so a script's own helper definitions win.
     const fn = new Function(...Object.keys(globals), `return (async () => {\n${body}\n})();`);

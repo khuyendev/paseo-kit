@@ -68,7 +68,7 @@ test("GSDF-09 new-project research: the synthesizer's inline document is self-he
 test("GSDF-61 quick: needs a ROADMAP, makes the dated directory, one plan and a SUMMARY; --full checker stops after 2 iterations", async () => {
   const none = makeWorld();
   assert.equal((await runScript("gsd-quick", { root: none.root, gsd: none.gsd, args: { description: "fix a | b" } })).result.status, "refused");
-  const w = makeWorld({ files: { ".planning/ROADMAP.md": "# R\n", ".planning/owner-decisions.md": "<decisions>\n- **D-01:** keep it small\n</decisions>\n" } });
+  const w = makeWorld({ passCommands: true, files: { ".planning/ROADMAP.md": "# R\n", ".planning/owner-decisions.md": "<decisions>\n- **D-01:** keep it small\n</decisions>\n" } });
   const agentFn = (full) => (p, o) => {
     const plan = /Write ONE plan (\S+)/.exec(p)?.[1];
     if (plan) { w.write(plan, planText("q")); return { marker: "PLANNING COMPLETE" }; }

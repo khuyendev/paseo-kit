@@ -2,6 +2,7 @@
 // The context is not a security boundary (FLOW-49): scripts are trusted project code.
 import vm from "node:vm";
 import { executeSteps } from "./steps.mjs";
+import { quickSteps } from "./quick-steps.mjs";
 
 const META_START = /^export\s+const\s+meta\s*=\s*/;
 
@@ -213,8 +214,8 @@ export function kitHelpers({ shell, agent, parallel }) {
 export const KIT_HELPER_NAMES = Object.freeze(Object.keys(kitHelpers({ shell: null, agent: null, parallel: null })));
 // The step libraries (THIN.md stage 3): `executeSteps(run)` (steps.mjs) is bound to the kit helpers above and the runtime
 // (agent, shell, parallel, log, phase, runId), never to a script's replacement of one.
-export const KIT_STEP_NAMES = Object.freeze(["executeSteps"]);
-export { executeSteps };
+export const KIT_STEP_NAMES = Object.freeze(["executeSteps", "quickSteps"]);
+export { executeSteps, quickSteps };
 
 // Runs inside the script context: defines the globals on top of the host bridge `__host` (values cross as JSON), then
 // the kit helpers on top of `shell` and `agent` (writable: a script may wrap `call`), then the step libraries on top of the
@@ -292,6 +293,8 @@ globalThis.shell = async (cmd, opts) => JSON.parse(await __h.shell(JSON.stringif
   const __rt = { shell: globalThis.shell, agent: globalThis.agent, parallel: globalThis.parallel, log: globalThis.log, phase: globalThis.phase, runId: globalThis.runId };
   const __executeSteps = (${executeSteps});
   globalThis.executeSteps = (run) => __executeSteps({ ...__kit, ...__rt }, run);
+  const __quickSteps = (${quickSteps});
+  globalThis.quickSteps = (run) => __quickSteps({ ...__kit, ...__rt }, run);
 }
 `;
 

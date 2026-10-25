@@ -1,7 +1,7 @@
 export const meta = {
   name: "gsd-quick",
-  description: "GSD quick task: one plan of 1-3 tasks in .planning/quick/, executed through the executor contract; --full needs a discussion (contextPath) and adds research, a 2-iteration checker and a verifier",
-  phases: [{ title: "Plan" }, { title: "Check" }, { title: "Execute" }, { title: "Verify" }],
+  description: "GSD quick task: one plan of 1-3 tasks in .planning/quick/, executed through the executor contract, then the same gate as execute (build, the plan's verify, the suite) with fix rounds and one code commit; --full needs a discussion (contextPath) and adds research, a 2-iteration checker and a verifier",
+  phases: [{ title: "Plan" }, { title: "Check" }, { title: "Execute" }, { title: "Gate" }, { title: "Verify" }],
 };
 
 const rawCall = call;
@@ -57,7 +57,20 @@ const VERIFY = `${q.dir}/${q.id}-VERIFICATION.md`;
 const written = [PLAN, SUMMARY, ...(a.full && !a.skipResearch ? [RESEARCH] : []), ...(a.full ? [VERIFY] : [])];
 const present = (await flow(["exists", ...written])).json?.exists ?? {};
 const taken = written.filter((f) => present[f]);
-if (taken.length) return needsOwner("Plan", `${taken.join(", ")} already exists and this run would overwrite it; pass no dir to start a new quick task`, { dir: q.dir });
+// Kit feedback W17: the same run resumes (its agent calls replay); a later run rejoins a task whose executor finished.
+// Anything else already in the directory is the owner's and is not overwritten (G108).
+const prog = (await flow(["quick-progress", q.dir, "read"])).json ?? {};
+const mine = prog.runId === runId;
+const rejoin = !mine && prog.stage === "executed";
+if (taken.length && !mine && !rejoin) return needsOwner("Plan", `${taken.join(", ")} already exists and this run would overwrite it; pass no dir to start a new quick task`, { dir: q.dir });
+if (rejoin) {
+  log(`quick ${q.id}: executor finished in ${prog.runId}; rejoining the gate`);
+  const mark = await flow(["quick-progress", q.dir, "write"], { runId, stage: "executed" });
+  if (mark.code !== 0) return { status: "failed", reason: `quick progress not written: ${mark.json?.error ?? mark.code}`, dir: q.dir };
+} else if (!mine) {
+  const mark = await flow(["quick-progress", q.dir, "write"], { runId, stage: "open" });
+  if (mark.code !== 0) return { status: "failed", reason: `quick progress not written: ${mark.json?.error ?? mark.code}`, dir: q.dir };
+}
 // G103: a structure error the planner can fix in place gets one repair turn in its own session, as gsd-plan does (GSDF-25).
 async function structureFix(label, stage) {
   let st = await gsd(["verify", "plan-structure", PLAN]);
@@ -71,10 +84,11 @@ async function structureFix(label, stage) {
 }
 
 let carried = [];
+let researchSkipReason = null;
+if (!rejoin) {
 phase("Plan");
 // G102: research that returns nothing, or leaves no new report, stops for the owner as gsd-plan does; the owner may
 // continue without research with a reason, which the result carries.
-let researchSkipReason = null;
 if (a.full && a.skipResearch) {
   if (!String(a.researchSkipReason ?? "").trim()) return needsOwner("Plan", "skipResearch needs a non-empty researchSkipReason", { dir: q.dir });
   researchSkipReason = String(a.researchSkipReason).trim();
@@ -122,6 +136,19 @@ const stop = (ex.result?.taskResults ?? []).find((t) => t.status === "partial" |
 // G108: the stop keeps the task results that finished; the executor's SUMMARY stays on disk and is named here.
 if (stop) return { status: "needs-owner", stage: "Execute", reason: `task ${stop.task} ${stop.status}: ${stop.evidence ?? ""}`, dir: q.dir, taskResults: ex.result.taskResults, summary: summaryOk ? SUMMARY : null };
 if (!summaryOk) return { status: "failed", reason: `executor wrote no ${SUMMARY}${ex.reason ? ` (${ex.reason})` : ""}`, dir: q.dir };
+const executed = await flow(["quick-progress", q.dir, "write"], { runId, stage: "executed" });
+if (executed.code !== 0) return { status: "failed", reason: `quick progress not written: ${executed.json?.error ?? executed.code}`, dir: q.dir };
+}
+
+// Kit feedback W17: the gate a plan gets in gsd-execute, then one code commit of the plan's owns. A red gate is never done.
+const fin = await quickSteps({
+  dir: q.dir,
+  id: q.id,
+  description,
+  agents: { executor: cfg.adapter.agents?.executor ?? "gsd-executor", fixer: cfg.adapter.agents?.fixer ?? "gsd-code-fixer" },
+  policy: { rounds: cfg.gsd.max_verify_rounds, verifies: Boolean(cfg.gsd.fixer_verifies_itself), attempts: cfg.gsd.fixer.max_build_attempts, minutes: cfg.gsd.fixer.minutes, code: cfg.gsd.commit_policy.code, effort: cfg.gsd.roles?.fixer?.effort ?? "high" },
+}).finish();
+if (fin.stop) return { ...fin.stop, dir: q.dir, id: q.id, plan: PLAN, summary: SUMMARY };
 
 if (a.full) {
   phase("Verify");
@@ -139,12 +166,20 @@ if (a.full) {
   if (vstatus === "gaps_found" || vstatus === "human_needed") return { status: "needs-owner", stage: "Verify", reason: `quick verification ${vstatus}`, verification: VERIFY, dir: q.dir, gaps: readback.json.gaps, human_verification: readback.json.human_verification, behavior_unverified: readback.json.behavior_unverified };
   if (vstatus !== "passed") return { status: "failed", reason: `${VERIFY} has no valid status (${vstatus ?? "none"})`, dir: q.dir };
 }
+let docsCommit = null;
 if (cfg.gsd.commit_policy.docs) {
-  const files = [PLAN, SUMMARY, ...(a.full ? [VERIFY, ...(researchSkipReason ? [] : [RESEARCH])] : [])];
-  const c = await gsd(["commit", `docs(quick-${q.id}): ${description.split(/\r?\n/)[0].slice(0, 60)}`, "--files", ...files]);
-  if (c.code !== 0) log(`warning: quick commit failed: ${c.json?.error ?? c.code}`);
+  const docs = [PLAN, SUMMARY, ...(a.full ? [VERIFY, ...(researchSkipReason ? [] : [RESEARCH])] : [])];
+  const have = (await flow(["exists", ...docs])).json?.exists ?? {};
+  const files = docs.filter((f) => have[f]);
+  if (files.length) {
+    const c = await gsd(["commit", `docs(quick-${q.id}): ${description.split(/\r?\n/)[0].slice(0, 60)}`, "--files", ...files]);
+    if (c.code !== 0 || !c.json?.committed) log(`warning: quick commit failed: ${c.json?.error ?? c.code}`);
+    else docsCommit = c.json.hash;
+  }
 }
-return { status: "done", id: q.id, dir: q.dir, plan: PLAN, summary: SUMMARY, warnings: carried, ...(researchSkipReason ? { researchSkipped: researchSkipReason } : {}) };
+const closed = await flow(["quick-progress", q.dir, "write"], { runId, stage: "done" });
+if (closed.code !== 0) log(`warning: quick progress not written: ${closed.json?.error ?? closed.code}`);
+return { status: "done", id: q.id, dir: q.dir, plan: PLAN, summary: SUMMARY, warnings: carried, evidence: fin.evidence, commit: fin.commit, ...(docsCommit ? { docsCommit } : {}), ...(researchSkipReason ? { researchSkipped: researchSkipReason } : {}) };
 } finally {
   await flow(["unlock", "debug", lease.json.token]);
 }

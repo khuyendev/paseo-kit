@@ -17,7 +17,7 @@ const RESEARCH = `${Q}/${ID}-RESEARCH.md`;
 const CONTEXT = `${Q}/${ID}-CONTEXT.md`;
 
 function quickWorld() {
-  return makeWorld({ files: { ".planning/ROADMAP.md": "# Roadmap\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n", "src/impl.js": "export const v = 1;\n", "src/other.js": "export const o = 1;\n" } });
+  return makeWorld({ passCommands: true, files: { ".planning/ROADMAP.md": "# Roadmap\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n", "src/impl.js": "export const v = 1;\n", "src/other.js": "export const o = 1;\n" } });
 }
 
 // The quick plan owns the implementation files and the SUMMARY, as the planner writes it.

@@ -639,6 +639,9 @@ error, `{status: "error", error}`); `ph gsd` verbs exit 0, 1, 66 (nothing matche
 | `summary-heal` | `[--stale]`, the synthesizer reply on stdin | `{ok, healed, path}` | `.planning/research/SUMMARY.md` |
 | `quick-dir` | `<slugSource>` | `{id, dir}` | `.planning/quick/.ids/<id>` reservation |
 | `quick-verification` | `<dir> <action>` | status and fingerprint of a quick report | none |
+| `quick-scope` | `<dir>` | `{id, plan, summary, owns, title, verify}`: the quick plan's owns and its `<automated>` obligations, in the gate's shape (kit feedback W17) | none |
+| `quick-changes` | `<dir>` | `{files, removed, unowned}`: dirty paths the plan owns, owned deletions, and other dirty paths outside planning bookkeeping | none |
+| `quick-progress` | `<dir> read`, or `<dir> write` with `{runId, stage: open\|executed\|done}` | `{runId, stage}` (null when absent) | `<dir>/quick-progress.json` |
 | `forensics-path` | the topic on stdin | `{path}` under `.planning/forensics/` | none |
 | `anti-patterns` | `<phaseDir>` | blocking `.continue-here.md` anti-patterns without answers | none |
 | `cwd-guard` | `<worktreeDir>` | ok, or the refusal of a run started inside a worktree | none |

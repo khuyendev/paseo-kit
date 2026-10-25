@@ -5,8 +5,10 @@ import path from "node:path";
 import { loadConfig } from "../../harness/config.mjs";
 import { resolveInside } from "../../harness/lib/paths.mjs";
 import { fingerprint, readVerification } from "../../harness/gsd/status.mjs";
-import { filesUnder, ownsPath } from "../../harness/gsd/adapter-hooks.mjs";
+import { classify, filesUnder, ownsPath } from "../../harness/gsd/adapter-hooks.mjs";
 import { readPlan } from "../../harness/gsd/planning.mjs";
+import { status } from "./flow-git.mjs";
+import { owned, ownsPrefixes } from "./flow-owns.mjs";
 import { readJsonIf, readText, writeTextAtomic } from "../../harness/lib/io.mjs";
 import { validateDraft, v1RequirementIds } from "../../harness/gsd/draft.mjs";
 export { v1RequirementIds };
@@ -61,7 +63,7 @@ function quickOwnedFiles(root, phase) {
 
 // Quick reports use the same status/fingerprint contract as phase verification (GSDF-61).
 export function quickVerification(root, dir, action) {
-  if (!/^\.planning\/quick\/\d{6}-[0-9a-z]{3}-[a-z0-9-]+$/.test(dir)) throw new Error("invalid quick directory");
+  if (!QUICK_DIR.test(dir)) throw new Error("invalid quick directory");
   const id = dir.split("/").pop().slice(0, 10);
   const phase = { dir: resolveInside(root, dir), padded: id };
   if (action === "fingerprint") return fingerprint(root, phase, [`${dir}/${id}-PLAN.md`, `${dir}/${id}-SUMMARY.md`, ...quickOwnedFiles(root, phase)]);
@@ -79,6 +81,69 @@ const quickNumber = (name, day) => {
   const m = new RegExp(`^${day}-([0-9a-z]{3})(?:-|$)`).exec(name);
   return m ? parseInt(m[1], 36) : 0;
 };
+
+const QUICK_DIR = /^\.planning\/quick\/\d{6}-[0-9a-z]{3}-[a-z0-9-]+$/;
+
+// The quick directory as a one-plan phase: id is the dated prefix, the plan file is `<id>-PLAN.md`.
+function quickPhase(root, dir) {
+  if (!QUICK_DIR.test(dir)) throw new Error("invalid quick directory");
+  const id = dir.split("/").pop().slice(0, 10);
+  return { id, phase: { dir: resolveInside(root, dir), padded: id } };
+}
+
+// Flow verb quick-scope: the plan's owns and its `<automated>` obligations, in the shape the gate verb takes.
+// Kit feedback W17. Planning files stay in owns; the code commit drops them.
+export function quickScope(root, dir) {
+  const { id, phase } = quickPhase(root, dir);
+  const plan = readPlan(phase, id);
+  if (!plan) throw new Error(`no plan ${dir}/${id}-PLAN.md`);
+  const vocab = loadConfig(root).adapter.verify_vocabulary ?? {};
+  const verify = plan.tasks.flatMap((t) => t.automated.map((o) => {
+    const c = classify(o.command, vocab);
+    return { task: t.index, kind: c.kind, command: o.command, target: c.argument || null };
+  }));
+  return { id, plan: `${dir}/${id}-PLAN.md`, summary: `${dir}/${id}-SUMMARY.md`, owns: plan.owns, title: plan.tasks.map((t) => t.name).find(Boolean) ?? id, verify };
+}
+
+// Flow verb quick-changes: dirty paths since HEAD, split into code the plan owns, owned deletions, and everything else
+// that is not planning bookkeeping. The code commit takes `code` and `removed`; `unowned` stops it.
+export function quickChanges(root, dir) {
+  const scope = quickScope(root, dir);
+  const prefixes = ownsPrefixes(root);
+  const files = [];
+  const removed = [];
+  const unowned = [];
+  for (const e of status(root)) {
+    const rel = String(e.path ?? "").replace(/\\/g, "/").replace(/^\.\//, "");
+    if (!rel || rel.startsWith(".planning/") || rel.startsWith("_workspace/") || rel.startsWith(".git/")) continue;
+    const gone = e.code[0] === "D" || e.code[1] === "D";
+    if (owned(rel, scope.owns, prefixes)) (gone ? removed : files).push(rel);
+    else unowned.push(rel);
+  }
+  const uniq = (xs) => [...new Set(xs)].sort();
+  return { files: uniq(files), removed: uniq(removed), unowned: uniq(unowned) };
+}
+
+const PROGRESS_STAGES = new Set(["open", "executed", "done"]);
+
+// Flow verb quick-progress: the resume record of one quick directory (`<dir>/quick-progress.json`).
+// `read` is `{runId, stage}` (both null when absent). A write replaces it. Kit feedback W17.
+export function quickProgress(root, dir, action, input) {
+  const { phase } = quickPhase(root, dir);
+  const abs = path.join(phase.dir, "quick-progress.json");
+  if (action === "read") {
+    const cur = readJsonIf(abs, null);
+    return { runId: cur?.runId ?? null, stage: cur?.stage ?? null };
+  }
+  if (action !== "write") throw new Error("quick-progress action is read or write");
+  const body = JSON.parse(input || "{}");
+  const runId = String(body.runId ?? "");
+  const stage = String(body.stage ?? "");
+  if (!runId) throw new Error("quick-progress needs runId");
+  if (!PROGRESS_STAGES.has(stage)) throw new Error("invalid quick-progress stage");
+  writeTextAtomic(abs, `${JSON.stringify({ runId, stage })}\n`);
+  return { written: `${dir}/quick-progress.json`, runId, stage };
+}
 
 // G105: an id is reserved by an exclusive create in .planning/quick/.ids, and the reservation outlives its directory, so a
 // removed task never frees its number. Of two concurrent runs only one creates a given reservation; the other moves on.

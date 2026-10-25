@@ -64,7 +64,7 @@ const ID = "261020-001";
 const CONTEXT = `${Q}/${ID}-CONTEXT.md`;
 // quick-plan --full with a checker that answers round by round; the verifier writes a passed report.
 function quickRun(checks) {
-  const w = makeWorld({ files: { ".planning/ROADMAP.md": "# Roadmap\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n" } });
+  const w = makeWorld({ passCommands: true, files: { ".planning/ROADMAP.md": "# Roadmap\n", [CONTEXT]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n" } });
   let n = 0;
   const agent = (p, o) => {
     if (o.label === "quick-research") { w.write(`${Q}/${ID}-RESEARCH.md`, "research\n"); return "researched"; }

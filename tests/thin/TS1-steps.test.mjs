@@ -34,7 +34,7 @@ return { names: Object.keys(R), judged: judged.result, stop: { status: stop.stat
 `;
 
 test("TS1 the engine provides executeSteps: a run's steps are bound to the kit's helpers, not to a script's replacement, and take the policy as values", async () => {
-  assert.deepEqual([...KIT_STEP_NAMES], ["executeSteps"]);
+  assert.deepEqual([...KIT_STEP_NAMES], ["executeSteps", "quickSteps"]);
   const root = stubRoot({ "notes/a.md": "hello\n" });
   // The digest verb lists the judged files with git.
   spawnSync("git", ["init", "-q"], { cwd: root });

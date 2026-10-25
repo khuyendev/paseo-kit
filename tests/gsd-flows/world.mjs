@@ -19,13 +19,29 @@ export function planText(id, { wave = 1, gap = false, depends = [] } = {}) {
   return `---\nphase: 1\nplan: ${id}\nwave: ${wave}\ndepends_on: [${depends.join(", ")}]\n${gap ? "gap_closure: true\n" : ""}---\n<tasks><task><name>t</name><automated>cmd: node -v</automated></task></tasks>\n`;
 }
 
-// opts: {files, overlay, status, research (true = complete report), verification}
+// A build and a test the gate records as passed. Quick success paths set `passCommands` (kit feedback W17): the default
+// adapter leaves both null, and a gate then stays red.
+export function passingCommands() {
+  return {
+    build: [process.execPath, "-e", "process.exit(0)"],
+    test: [process.execPath, "-e", "process.exit(0)"],
+    build_timeout_s: 60,
+    test_timeout_s: 60,
+    gates: [],
+    verify: {},
+    smoke_builds: [],
+  };
+}
+
+// opts: {files, overlay, status, research (true = complete report), verification, passCommands}
 export function makeWorld(opts = {}) {
+  const overlay = { ...opts.overlay, gsd: { plan_review_check: "fresh", skeleton_lanes: [{ lens: "fidelity" }, { lens: "integration" }], wiring: "auto", ...opts.overlay?.gsd } };
+  if (opts.passCommands) overlay.adapter = { ...(overlay.adapter ?? {}), commands: { ...passingCommands(), ...(overlay.adapter?.commands ?? {}) } };
   const project = makeTempProject({
     files: { [`${PHASE_DIR}/01-CONTEXT.md`]: "<decisions>\n- **D-01:** keep it small\n</decisions>\n", ...(opts.research === false ? {} : { [`${PHASE_DIR}/01-RESEARCH.md`]: "research\n" }), ...(opts.files ?? {}) },
     // Kit feedback 72: the flow tests written for the fresh-review cycle keep it; the tests of the resolve check set `plan_review_check` themselves.
     // The skeleton review and the wiring stage are off by default (upstream GSD has neither); these worlds test them, so they turn them on.
-    overlay: { ...opts.overlay, gsd: { plan_review_check: "fresh", skeleton_lanes: [{ lens: "fidelity" }, { lens: "integration" }], wiring: "auto", ...opts.overlay?.gsd } },
+    overlay,
   });
   const P = (rel) => path.join(project.root, rel);
   const read = (rel) => (fs.existsSync(P(rel)) ? fs.readFileSync(P(rel), "utf8") : "");
