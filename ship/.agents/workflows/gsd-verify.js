@@ -24,7 +24,9 @@ let fallback = null;
 const limit = cfg.gsd.parallelization.enabled ? Math.min(cfg.gsd.parallelization.max_concurrent ?? cfg.max_subagents, cfg.max_subagents) : 1;
 let unitStates = null;
 let dispatched = 0;
-const tagged = (r) => ({ ...r, mode, ...(fallback ? { fallback } : {}), ...(unitStates ? { criteria: unitStates, dispatched } : {}) });
+// Kit feedback W18: set when red-check runs (a tdd plan or a fail-on-old decision). Skipped leaves the prompt unchanged.
+let redJson = { status: "skipped" };
+const tagged = (r) => ({ ...r, mode, ...(fallback ? { fallback } : {}), ...(unitStates ? { criteria: unitStates, dispatched } : {}), ...(redJson.status !== "skipped" ? { redCheck: redJson.status, ...(redJson.receipt ? { redCheckReceipt: redJson.receipt } : {}) } : {}) });
 
 // GSDF-64 (per phase): one verification of a phase at a time, from its attempt record through readback and routing. The
 // lock is per phase, not the root writer lock: a verify of one phase must not block plan or execute of the root.
@@ -91,6 +93,11 @@ const attempt = (await gsd(["attempt", "record", phaseDir, "--kind", "verify"], 
 if (!attempt?.key) return { status: "failed", reason: "attempt record verify failed" };
 
 async function readback(returned) {
+  // The receipt corrects the report before its status is believed: tdd greens are gaps, and an old-product ask is not a human item.
+  if (redJson.receipt) {
+    const rec = await gsd(["red-check", phaseDir, "--reconcile"]);
+    if (rec.code !== 0) log(`red-check reconcile: ${rec.json?.error ?? rec.code}`);
+  }
   const st = await gsd(["verification", "status", phaseDir]);
   if (st.code === 66) return { status: "failed", reason: `verifier wrote no ${REPORT}` };
   if (st.code !== 0) return { status: "failed", reason: `${REPORT} is invalid: ${st.json?.error ?? st.json?.reason ?? st.json?.status}` };
@@ -112,6 +119,18 @@ const evidenceLines = () => [
   stale.length ? `Stale or invalid evidence (NOT proof; treat the claims it would back as unverified): ${stale.map((e) => `${e.path} (${e.status})`).join(", ")}` : "",
   "Do not rerun anything: no build, no tests, no commands with side effects.",
 ];
+// Facts from the receipt. The standing rule (read it, do not ask a human) is the verifier overlay.
+function redNote(json) {
+  if (!json?.receipt || json.status === "skipped") return "";
+  if (json.status === "no-baseline") return `Red-check (${json.receipt}): ${json.reason} Do not ask a human to supply old-product assertion-failure evidence.`;
+  if (json.status !== "recorded") return `Red-check (${json.receipt}): ${json.reason ?? json.status}. Do not ask a human to supply old-product assertion-failure evidence.`;
+  const gaps = Array.isArray(json.gaps) ? json.gaps : [];
+  const listed = gaps.map((g) => `${g.plan ?? "phase"} ${g.file}`).join("; ");
+  const gapLine = gaps.length
+    ? `These passed on the old code and are gaps for their tdd plans: ${listed}. The report status must be gaps_found and each must be a gap, never a human_verification item. Do not ask a human to supply old-product assertion-failure evidence.`
+    : "Do not ask a human to supply old-product assertion-failure evidence; this receipt is that evidence.";
+  return `Red-check receipt (tests added or changed since the execute baseline, run against that commit; red = failed or failed to load on the old code, green = passed on the old code): ${json.receipt}. ${gapLine}`;
+}
 const unitPrompt = (u, fp, problems) => [
   u.id === "phase"
     ? `Verify the phase-wide checks of phase ${N}. Each ROADMAP success criterion has its own verifier: do not judge the criteria themselves. Scope: the PLAN must_haves truths that do not restate a success criterion, the artifacts and key links of every plan, requirement coverage, the anti-pattern and debt-marker scan, probes, and the plans' deferred <human-check> items.`
@@ -119,6 +138,7 @@ const unitPrompt = (u, fp, problems) => [
   `Write ${u.path} (status passed|gaps_found|human_needed, the frontmatter of a VERIFICATION report) and nothing else: do not write ${REPORT} (the run merges the parts) and do not commit. Use human_needed only for what the code and the evidence cannot decide, each check under human_verification.`,
   READ_LINE,
   ...evidenceLines(),
+  redNote(redJson),
   `Put these fields in the frontmatter verbatim: criterion: ${u.id}, attempt_key: "${attempt.key}", covered_files: ${JSON.stringify(fp.covered_files ?? [])}, covered_digest: ${fp.covered_digest ?? "unavailable"}`,
   problems ? `Your ${u.path} was rejected: ${problems.join("; ")}. Rewrite it.` : "",
   `Return JSON {status, path: "${u.path}"}.`,
@@ -159,6 +179,11 @@ async function verifyParts(fp) {
 }
 
 phase("Verify");
+// Once per attempt. A finished attempt keeps the report it already reconciled; running the tests again would move its sha.
+if (!attempt.done) {
+  const red = await gsd(["red-check", phaseDir]);
+  if (red.code === 0 && red.json?.status) redJson = red.json;
+}
 let verdict = null;
 if (attempt.done) verdict = await readback(null);
 else if (mode === "phase") {
@@ -177,6 +202,7 @@ if (!verdict) {
       `Verify phase ${N} against its goal. Write ${REPORT} (status passed|gaps_found|human_needed) and do not commit.`,
       READ_LINE,
       ...evidenceLines(),
+      redNote(redJson),
       `Put these fingerprint fields in the report frontmatter verbatim: covered_files: ${JSON.stringify(fp.covered_files ?? [])}, covered_digest: ${fp.covered_digest ?? "unavailable"}`,
       `Return JSON {status, path: "${REPORT}"}.`,
       digestLine("verify", inputDigest),

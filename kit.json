@@ -348,6 +348,7 @@
     ".agents/harness/gsd/plan-checks.mjs",
     ".agents/harness/gsd/planning.mjs",
     ".agents/harness/gsd/policies.mjs",
+    ".agents/harness/gsd/red-check.mjs",
     ".agents/harness/gsd/requirements.mjs",
     ".agents/harness/gsd/revisions.mjs",
     ".agents/harness/gsd/roadmap.mjs",
