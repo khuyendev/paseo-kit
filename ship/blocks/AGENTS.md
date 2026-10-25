@@ -11,4 +11,3 @@
 ## Planning state
 
 - `.planning/` holds the project's GSD state (PROJECT, REQUIREMENTS, ROADMAP, STATE, phases). Read `.planning/STATE.md` first when resuming work. The GSD flows, `ph gsd` and the kit scripts write it and every other state file (journals, counters, run records); never edit those by hand.
-- Before you replace a GSD stage with a script of your own, read that stage's skill: its `gsd.*` switches may already do it (`gsd.execute_schedule: graph` starts each plan as soon as the plans it waits for are committed).
