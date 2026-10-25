@@ -6,6 +6,29 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- Kit feedback 128-130 and WildEraV6 17, 18, 21 (owner 2026-10-25: "Có feedback, check và fix tiếp"; four Grok 4.7
+  agents, notes kit-bughunt/fb14/design/<ID>.md; checks in kit-bughunt/fb14/VERIFY.md). Worktree agents (128): the Paseo
+  daemon places a child agent in its caller's workspace and cwd and drops the requested cwd, so a worktree agent's relative
+  paths and shell start in the main checkout; the agent now carries `PASEO_HARNESS_WORKTREE`, the harness-files tools resolve
+  a relative path against it and refuse a write outside it (`refusing write outside the worktree ...`; the io guard hook
+  says the same for native Write/Edit/MultiEdit/NotebookEdit), the runner logs `main checkout changed while <label> ran`
+  (journal `mainCheckout`, no revert) and once per session `daemon placed agent in X, not Y`. Detached permissions (129):
+  TMPDIR/TMP/TEMP point to `<runDir>/tmp` (removed when the run ends done) or `_workspace/_scratch/<name>` for spawn and
+  fanout; a tool permission request is denied with a message and the turn goes on, up to 3 per turn, then the old stop.
+  gsd-quick (W17) runs the execute gate after its executor (build, the plan's automated obligations, the suite, fix rounds
+  up to `gsd.max_verify_rounds`) and commits the code it changed before the docs commit; a red gate is needs-owner naming
+  the failures and the uncommitted files, never done; the result carries the evidence and the commit. RED evidence (W18):
+  new `ph gsd red-check <phase> [--plans] [--reconcile]` runs the test files the phase added on the execute baseline in a
+  scratch worktree and writes `<phase>/evidence/red-check.json`; gsd-verify runs it for a tdd plan or a fail-on-old
+  decision and gives the verifier the receipt (a test green on the old code is a gap for a tdd plan; no old-product human
+  item). Re-plan marks (W21): `plan_changes` marks only a plan of the planner's own wave whose owns hold the path; for an
+  earlier-wave plan the planner changes its own plan, a later-wave entry is a note its planner reads. The graph schedule
+  (130, owner: "Ko làm chế độ mới nhưng quan trọng agent main nó biết có chế độ đó ko", "Nó nằm ở skill orchestration chứ
+  nhỉ"): no new execute mode; ai-orchestrator says to read a stage's skill before replacing the stage with a script of its
+  own, and the gsd-execute kit block names the two schedules. W19, W20 (a), W21 (a) and W22 were already answered by the
+  upstream alignment; W21 (b, c) are not upstream and were not added. Prompts changed: ph, gsd-quick, gsd-verify, gsd-plan,
+  gsd-execute and ai-orchestrator SKILL.md, gsd-verifier overlay, plan-return, plan-write, the hook and tool refusal texts.
+  Checked: full suite (see the commit), tests/fb14.
 - gsd-plan reviews as upstream GSD does: the plan checker (owner 2026-10-25: "Uh tắt mặc định đi. Contract gate tính ra đâu
   cần, bỏ"). The skeleton review of the outline and the wiring stage are kit additions upstream does not have; they are off
   by default: `gsd.skeleton_lanes` defaults to `[]` (no skeleton review: the outline is frozen as its check passed it, no
