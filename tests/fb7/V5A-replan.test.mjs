@@ -1,5 +1,6 @@
-// Kit feedback #99 F3 and #101 F3 (V5A). 99 F3: a planner that needs a change in another plan says so in `plan_changes`; that plan is
-// marked for re-planning in plan-progress.json (verb plan-replan) and planned again with the note, never left as a prose follow-up.
+// Kit feedback #99 F3 and #101 F3 (V5A). 99 F3: a planner that needs a change in another plan of the same wave, whose owns
+// hold the path, says so in `plan_changes`; that plan is marked for re-planning in plan-progress.json (verb plan-changes,
+// kit feedback W21) and planned again with the note, never left as a prose follow-up. Another wave is not a mark.
 // 101 F3: a planner's REVISION_CONFLICT about one plan answers with replanPlans; the rerun after the owner's CONTEXT decision keeps
 // the outline, its skeleton review and the other plans (verb plan-replan-keep) and plans only that plan.
 import assert from "node:assert/strict";
@@ -29,18 +30,19 @@ test("V5A 99 F3 plan-replan: a note stays open across runs until a planner of th
 
 test("V5A 99 F3 a checker reviser's plan_changes for an already planned plan stop the handoff; the rerun plans only that plan, with the note", async () => {
   const w = makeWorld();
+  const rows = [{ id: "01-01", wave: 1 }, { id: "01-02", wave: 1 }];
   let checks = 0;
   const overrides = {
     "checker-": () => (checks++ === 0 ? { issues: [{ plan: "01-02", dimension: "key_links", severity: "blocker", required_property: "opens settings", description: "01-02 calls a navigator method no plan writes" }] } : { issues: [], resolved: [{ id: "open-1", evidence: "ok" }] }),
-    "revise-01-02": () => ({ marker: "## REVISION COMPLETE", summary: "01-02 calls openHostSettingsSection", plan_changes: [{ plan: "01-01", change: "PaseoNavigator gains void openHostSettingsSection(BuildContext context, {required String serverId})" }, { plan: "01-02", change: "own plan: ignored" }, { plan: "05-01", change: "another phase: ignored" }] }),
+    "revise-01-02": () => ({ marker: "## REVISION COMPLETE", summary: "01-02 calls openHostSettingsSection", plan_changes: [{ plan: "01-01", path: "src/01-01/nav.dart", change: "PaseoNavigator gains void openHostSettingsSection(BuildContext context, {required String serverId})" }, { plan: "01-02", change: "own plan: ignored" }, { plan: "05-01", change: "another phase: ignored" }] }),
   };
-  const r = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, args: { phaseDir: PD, planReview: false }, agent: plannerResponder(w, { overrides }) });
+  const r = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, args: { phaseDir: PD, planReview: false }, agent: plannerResponder(w, { rows, overrides }) });
   assert.deepEqual([r.result.status, r.result.stage], ["needs-owner", "Plans"], JSON.stringify(r.result));
   assert.deepEqual(r.result.replan, ["01-01"]);
   assert.equal(r.result.answer.verb, "rerun");
   assert.ok(r.logs.some((l) => /plan 01-01 marked for re-planning by revise-01-02-1: PaseoNavigator gains/.test(l)), r.logs.join("\n"));
   assert.equal(w.events.filter((e) => e.startsWith("handoff")).length, 0);
-  const again = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, runId: "wf_20261020-130000_cd34", args: { phaseDir: PD, planReview: false }, agent: plannerResponder(w, {}) });
+  const again = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, runId: "wf_20261020-130000_cd34", args: { phaseDir: PD, planReview: false }, agent: plannerResponder(w, { rows }) });
   assert.equal(again.result.status, "planned", JSON.stringify(again.result));
   assert.deepEqual(labels(again).filter((l) => l.startsWith("plan-")), ["plan-01-01"], "01-02 kept, 01-01 planned again");
   assert.match(again.calls.find((c) => c.opts.label === "plan-01-01").prompt, /re-plan request of revise-01-02-1: PaseoNavigator gains void openHostSettingsSection/);
@@ -55,7 +57,8 @@ test("V5A 99 F3 an outline reviser's plan_changes reach that plan's planner in t
   };
   const r = await runScript("gsd-plan", { root: w.root, gsd: w.gsd, args: { phaseDir: PD, planReview: false }, agent: plannerResponder(w, { overrides }) });
   assert.equal(r.result.status, "planned", JSON.stringify(r.result));
-  assert.match(r.calls.find((c) => c.opts.label === "plan-01-02").prompt, /re-plan request of outline-revise-2: quote the new constructor/);
+  assert.match(r.calls.find((c) => c.opts.label === "plan-01-02").prompt, /note for this plan from outline-revise-2 \(not a re-plan\): quote the new constructor/);
+  assert.equal(r.logs.some((l) => /01-02 marked for re-planning/.test(l)), false, "an outline caller is not a same-wave mark");
 });
 
 // ---- 101 F3 ----

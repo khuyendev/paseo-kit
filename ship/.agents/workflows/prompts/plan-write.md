@@ -15,7 +15,9 @@ Manifest entry ({{manifest}}): {{entry}}
 
 owns from the outline (put them in the plan frontmatter and add every path your tasks change that they lack): {{owns}}
 
-Owned by other plans of wave {{wave}} (never in this plan's owns; a change one of them needs goes to its plan in plan_changes): {{sameWave}}
+Owned by other plans of wave {{wave}} (never in this plan's owns; a change one of them needs goes to its plan in plan_changes, same wave only): {{sameWave}}
+
+A path an earlier wave's plan owns is changed in this plan: add it to owns. A path a later wave's plan owns is a plan_changes note for that plan, not a re-plan.
 
 {{wiring}}
 
