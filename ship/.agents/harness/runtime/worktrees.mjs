@@ -170,9 +170,9 @@ export function listOrphanWorktrees(top, cfg, { git = runGit } = {}) {
   return out;
 }
 
-// The changed paths of a worktree as git status lists them, renames as two paths (the old one is gone from the tree).
-export function worktreeEntries(dir, git = runGit) {
-  const parts = must((cwd, args) => git(cwd, args, { raw: true }), dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]).split("\0").filter(Boolean);
+// porcelain=v1 -z records. A rename or copy is two paths; the second has no status code of its own (the old path is gone).
+export function parsePorcelainZ(text) {
+  const parts = String(text ?? "").split("\0").filter(Boolean);
   const entries = [];
   for (let i = 0; i < parts.length; i++) {
     const code = parts[i].slice(0, 2);
@@ -180,6 +180,18 @@ export function worktreeEntries(dir, git = runGit) {
     if (code[0] === "R" || code[0] === "C") entries.push({ path: parts[++i], code: " D" });
   }
   return entries;
+}
+
+// The changed paths of a worktree as git status lists them, renames as two paths (the old one is gone from the tree).
+export function worktreeEntries(dir, git = runGit) {
+  return parsePorcelainZ(must((cwd, args) => git(cwd, args, { raw: true }), dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]));
+}
+
+// The same listing, without throwing: a failed git is {error}, never an empty clean tree (kit feedback 128 F3).
+export function readPorcelain(cwd, git = runGit) {
+  const r = git(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { raw: true });
+  if (r.code !== 0) return { error: (r.stderr || r.stdout || "git status failed").split(/\r?\n/).find(Boolean) || "git status failed", entries: [] };
+  return { error: null, entries: parsePorcelainZ(r.stdout) };
 }
 
 // What a worktree that nobody uses holds: nothing, commits, a delta that all landed by transfer, or work that may not have landed.

@@ -9,7 +9,8 @@ const REASON = "agent stopped: permission Bash was not granted";
 
 // G131: the runner archives a permission-blocked agent before the call returns, so the reason must say it was stopped.
 test("G131 a permission-blocked agent is stopped and archived; the journal, the detail result and the done line say so", async () => {
-  const s = setup({ responder: (a, text) => (text.includes("@perm@") ? [{ permission: { name: "Bash" } }] : [{ reply: "ok" }]) });
+  // One Bash permission is denied and the turn continues (kit feedback 129). Four pass the bound and stop as before.
+  const s = setup({ responder: (a, text) => (text.includes("@perm@") ? [{ permission: { name: "Bash" } }, { permission: { name: "Bash" } }, { permission: { name: "Bash" } }, { permission: { name: "Bash" } }] : [{ reply: "ok" }]) });
   s.project.write("wf.js", `${meta()}return await agent("@perm@", { detail: true, label: "blocked" });`);
   const r = await s.ph(["workflow", "--script", "wf.js", "--run-id", "wf_g"]);
   assert.equal(r.code, 0, r.stderr);

@@ -12,6 +12,7 @@ import { defaultStateRoot, identifier, locked, lockedTargets, readPrivate, sessi
 import { createStore } from "./store.mjs";
 import { fileKey } from "./targets.mjs";
 import { PREFIX, TOOLS, TOOL_NAMES, validateArgs } from "./tools.mjs";
+import { worktreePath } from "./worktree.mjs";
 
 export const PROTOCOL = 1;
 export const MAX_INPUT = 16 * 1024 * 1024;
@@ -76,7 +77,7 @@ function recoverInterrupted(dir, stateRoot, opts) {
   }, opts);
 }
 
-function stage(dir, session, input) {
+function stage(dir, session, input, env = process.env) {
   if (typeof input.cwd !== "string" || !path.isAbsolute(input.cwd)) throw new Error("absolute session cwd required");
   const args = input.args ?? {};
   if (args.receipt) {
@@ -104,7 +105,8 @@ function stage(dir, session, input) {
     writePrivate(file(dir, ticket, "result"), pageResult(dir, input.method, page, args.continuation));
     return { session, ticket, continuation: true };
   }
-  writePrivate(file(dir, ticket, "request"), { cwd: input.cwd, method: input.method, args });
+  const worktree = worktreePath(input, env);
+  writePrivate(file(dir, ticket, "request"), { cwd: input.cwd, ...(worktree ? { worktree } : {}), method: input.method, args });
   return { session, ticket };
 }
 
@@ -149,7 +151,7 @@ export function transport(input, opts = {}) {
   return locked(dir, () => {
     sweepSessions(stateRoot, session);
     sweep(dir);
-    if (input.action === "stage") return stage(dir, session, input);
+    if (input.action === "stage") return stage(dir, session, input, opts.env ?? process.env);
     if (input.action === "collect") return collect(dir, input);
     return abandon(dir, input);
   }, opts);

@@ -1,7 +1,8 @@
 // The only module that talks to the Paseo daemon (PCLI-01). Everything else uses a Session from connect().
 import { loadConfig, configRoot } from "../config.mjs";
 import { UsageError, errText } from "../lib/cli.mjs";
-import { id8 } from "../lib/paths.mjs";
+import { id8, samePath } from "../lib/paths.mjs";
+import { ensureScratch, scratchEnv } from "../runtime/scratch.mjs";
 import { realClock } from "../lib/proc.mjs";
 import { assertPromptSize, clampThinking, promptBytes } from "./limits.mjs";
 import { daemonTarget, findCliDir, loadRealDaemon } from "./locate.mjs";
@@ -10,10 +11,20 @@ import { UsageTracker } from "./usage.mjs";
 
 export { assertPromptSize, clampThinking, promptBytes, daemonTarget, findCliDir, filePluginState, pluginEnv, workerProviderEnv, UsageTracker };
 
+// Kit feedback 128 F4: the first time this session's daemon cwd is not the cwd we asked for. Later agents stay quiet.
+export function noteDaemonCwd(session, agent, requested, out) {
+  if (!agent?.cwd || !requested || samePath(agent.cwd, requested)) return;
+  if (session.cwdNoted) return;
+  session.cwdNoted = true;
+  out(`log warning: daemon placed agent in ${agent.cwd}, not ${requested}`);
+}
+
 export const TESTED_PASEO_CLI = "0.11.2";
 export const PARENT_LABEL = "paseo.parent-agent-id";
 export const CONTINUE_PROMPT = "Your previous turn ended with an error. Continue the task from where you stopped.";
 export const NO_OWNER_REPLY = "Nobody answers questions from subagents. Do not ask: decide from the material you were given if it settles the point; otherwise record the decision as open in your result the way your instructions say (for example a skipped item with needs_owner and the options), and finish the rest of your task.";
+// Kit feedback 129: a tool permission in a detached run has nobody to approve it. New text; NO_OWNER_REPLY is unchanged.
+export const DETACHED_PERMISSION_DENY = "This action is not allowed in a detached run: nobody can approve it. Use the scratch directory (TMPDIR) for temporary files and stay inside the worktree; do not retry the same action.";
 export const RETRY_PAUSES_S = Object.freeze([30, 60, 120, 240, 300]);
 export const READ_ONLY_DENIED_TOOLS = Object.freeze([
   "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp__harness-files__edit_multiple_files", "mcp__harness-files__write_multiple_files",
@@ -21,6 +32,7 @@ export const READ_ONLY_DENIED_TOOLS = Object.freeze([
 
 const TITLE_MAX = 60;
 const MAX_QUESTIONS_DENIED = 3;
+export const MAX_TOOL_PERMISSIONS_DENIED = 3;
 // Retrying these burns the remaining quota and never helps (INV-13).
 const NON_RETRYABLE = /quota|credit|billing|auth|unauthori[sz]ed|forbidden|permission|invalid api key/i;
 const TRANSIENT_REPLY = /overloaded|rate limit|\b5\d\d\b|\b429\b/i;
@@ -58,7 +70,7 @@ export class Session {
     return this.caller;
   }
 
-  async createAgent({ sel, prompt, title, name, swarm, run, labels = {}, cwd = this.root, outputSchema, readOnly = false }) {
+  async createAgent({ sel, prompt, title, name, swarm, run, labels = {}, cwd = this.root, outputSchema, readOnly = false, worktree, scratch }) {
     assertPromptSize(prompt, this.cfg);
     const caller = this.requireCaller();
     const env = { ...pluginEnv(this.root, sel.provider, this.env), PASEO_HARNESS_LEADER: caller, PASEO_HARNESS_ROOT: this.root, PASEO_HARNESS_ROLE: "worker" };
@@ -66,6 +78,10 @@ export class Session {
     // self-repair guard hook reads it.
     const runMark = run ?? this.env.PASEO_HARNESS_RUN?.trim();
     if (runMark) env.PASEO_HARNESS_RUN = runMark;
+    // Kit feedback 128: the daemon may ignore cwd; the file tools and the io guard read the worktree from the env.
+    if (worktree) env.PASEO_HARNESS_WORKTREE = worktree;
+    // Kit feedback 129: the dir exists before the agent starts, so a temp file never lands on the session cwd.
+    if (scratch) Object.assign(env, scratchEnv(ensureScratch(scratch)));
     const thinking = clampThinking(sel.thinking, await this.thinkingIds(sel.provider, sel.model));
     const features = sel.features && Object.keys(sel.features).length ? sel.features : null;
     const extra = { ...labels };
@@ -144,6 +160,7 @@ export class Session {
   async waitTurn(agentId, { timeoutS = this.cfg.wait_timeout_s, turnsBefore, deadline = null, keepWaiting = null } = {}) {
     let retries = 0;
     let questions = 0;
+    let toolDenies = 0;
     let base = turnsBefore ?? this.turnsOf(agentId);
     const leftMs = () => (deadline === null ? Infinity : deadline - this.clock.now());
     const timedOut = () => new Error(`no reply within ${timeoutS} s`);
@@ -179,16 +196,26 @@ export class Session {
       if (st.status === "timeout") throw timedOut();
       if (st.status === "permission") {
         const pending = st.final?.pendingPermissions ?? (await this.fetchAgent(agentId))?.pendingPermissions ?? [];
-        if (pending.length && pending.every(isQuestion) && questions < MAX_QUESTIONS_DENIED) {
-          questions++;
+        const blocking = pending.find((p) => !isQuestion(p)) ?? pending[0];
+        const questionsOnly = pending.length > 0 && pending.every(isQuestion);
+        const denyAll = async (messageFor) => {
           for (const p of pending) {
             if (leftMs() <= 0) throw timedOut();
-            await this.client.respondToPermission(agentId, p.id, { behavior: "deny", message: NO_OWNER_REPLY });
+            await this.client.respondToPermission(agentId, p.id, { behavior: "deny", message: messageFor(p) });
           }
+        };
+        if (questionsOnly && questions < MAX_QUESTIONS_DENIED) {
+          questions++;
+          await denyAll(() => NO_OWNER_REPLY);
+          continue;
+        }
+        // Kit feedback 129: a tool permission has nobody to approve it. Deny and keep waiting, up to the bound per turn.
+        if (pending.length && !questionsOnly && toolDenies < MAX_TOOL_PERMISSIONS_DENIED) {
+          toolDenies++;
+          await denyAll((p) => (isQuestion(p) ? NO_OWNER_REPLY : DETACHED_PERMISSION_DENY));
           continue;
         }
         // The caller's run archives the agent right after this failure (FLOW-25), so the reason says it was stopped.
-        const blocking = pending.find((p) => !isQuestion(p)) ?? pending[0];
         throw new Error(`agent stopped: permission${blocking ? ` ${blocking.name ?? blocking.kind}` : ""} was not granted`);
       }
       throw new Error(`agent status ${st.status}`);

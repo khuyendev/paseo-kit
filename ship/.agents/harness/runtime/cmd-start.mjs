@@ -10,6 +10,7 @@ import { selectModel } from "./models.mjs";
 import { loadPrices } from "./pricing.mjs";
 import { resultJson } from "./result.mjs";
 import { watchAgent } from "./stall.mjs";
+import { removeScratch } from "./scratch.mjs";
 import { checkCapacity, checkNameLengths, checkNamesFree, prepareCreate, readPrompt, runningCount, startAgent, waitHint, withCapLock } from "./start.mjs";
 
 // Same modest interval as workflow admission's recount (admission.mjs): a poll, not a busy loop.
@@ -185,6 +186,14 @@ async function collect(ctx, session, live, blocks, spec) {
       const base = path.join(dir, safeName(b.name));
       writeTextAtomic(`${base}.md`, `${result.final ?? ""}\n`);
       writeJsonAtomic(`${base}.json`, result);
+      // Kit feedback 129: a collected agent is finished, so its scratch dir goes. A failed agent keeps it.
+      if (agent.scratch) {
+        try {
+          removeScratch(agent.scratch);
+        } catch (err) {
+          ctx.out(`log warning: scratch dir not removed: ${errText(err)}`);
+        }
+      }
       ctx.out(`collected ${b.name} -> ${base}.md`);
     } catch (e) {
       failed++;

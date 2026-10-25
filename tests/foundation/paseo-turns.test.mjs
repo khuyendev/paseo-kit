@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { loadKitConfig } from "../../ship/.agents/harness/config.mjs";
-import { CONTINUE_PROMPT, NO_OWNER_REPLY, pluginEnv } from "../../ship/.agents/harness/paseo-client/index.mjs";
+import { CONTINUE_PROMPT, DETACHED_PERMISSION_DENY, NO_OWNER_REPLY, pluginEnv } from "../../ship/.agents/harness/paseo-client/index.mjs";
 import { FILE_PLUGIN_ID } from "../../ship/.agents/harness/platform.mjs";
 import { createFakeClock } from "../fakes/fake-clock.mjs";
 import { createFakeDaemon } from "../fakes/fake-daemon.mjs";
@@ -187,7 +187,7 @@ test("PCLI-14 permission answers do not renew the wait past a deadline", async (
   assert.ok(clock.now() - t0 <= 5000);
 });
 
-test("PCLI-14 AskUserQuestion denied up to 3 times; other permissions fail", async () => {
+test("PCLI-14 AskUserQuestion denied up to 3 times; a tool permission is denied and the turn continues", async () => {
   const ask = { permission: { name: "AskUserQuestion" } };
   const two = await setup(() => [ask, ask, { reply: "fine" }]);
   assert.equal((await two.session.waitTurn(two.agent.id)).text, "fine");
@@ -198,9 +198,11 @@ test("PCLI-14 AskUserQuestion denied up to 3 times; other permissions fail", asy
   const four = await setup(() => [ask, ask, ask, ask, { reply: "never" }]);
   await assert.rejects(four.session.waitTurn(four.agent.id), { message: "agent stopped: permission AskUserQuestion was not granted" });
   assert.equal(four.fake.callsOf("respondToPermission").length, 3);
-  const edit = await setup(() => [{ permission: { name: "Edit" } }]);
-  await assert.rejects(edit.session.waitTurn(edit.agent.id), { message: "agent stopped: permission Edit was not granted" });
-  assert.equal(edit.fake.callsOf("respondToPermission").length, 0);
+  const edit = await setup(() => [{ permission: { name: "Edit" } }, { reply: "kept going" }]);
+  assert.equal((await edit.session.waitTurn(edit.agent.id)).text, "kept going");
+  const denied = edit.fake.callsOf("respondToPermission");
+  assert.equal(denied.length, 1);
+  assert.deepEqual(denied[0].args[2], { behavior: "deny", message: DETACHED_PERMISSION_DENY });
 });
 
 // PCLI-09 fixture: a project with the mod in one of three copy states and an owner selection, a worker config dir.

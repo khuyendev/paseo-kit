@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // io guard (PreToolUse on file tools, PostToolUse on lookups): just-in-time reminders of the File I/O rules, which since
 // 2026-10-22 live only here, not in the AGENTS.md block,
-// for every session (HOOK-13..25). A round is one assistant message; its parallel tool calls share the message id.
+// for every session (HOOK-13..25). It also denies a native write outside a worktree agent's worktree (kit feedback 128).
+// A round is one assistant message; its parallel tool calls share the message id.
 // The in-flight round never counts as a previous round, so parallel siblings do not count each other. Every
 // PreToolUse reminder is claimed by an exclusive-create file, so the hooks of one parallel round speak once; a
 // process that dies after its claim loses that one reminder (no recovery, HOOK-20).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { changedPathsInResult, contextOutput, DAY_MS, isScript, loadHookConfig, pruneOlderThan, readTailText, resultText, runHook, sha256 } from "./lib/hook_common.mjs";
+import { changedPathsInResult, contextOutput, DAY_MS, harnessModule, hookRoot, isScript, loadHookConfig, pruneOlderThan, readTailText, resultText, runHook, sha256 } from "./lib/hook_common.mjs";
 
 const HF = "mcp__harness-files__";
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -27,6 +28,49 @@ export const TOOLS = {
   [`${HF}write_multiple_files`]: { kind: "mutating", edits: (i) => list(i.files).map((f) => f?.path), replyLines: true },
 };
 const toolOf = (name) => (Object.hasOwn(TOOLS, name) ? TOOLS[name] : null);
+const NATIVE_WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+// The existing worktree note (runtime/prompts.mjs). Not a new prompt; a relaunch that drops the env still carries it.
+const WORKTREE_NOTE = /You work in the git worktree (.+?) \(branch [^)]*\)/;
+
+// Kit feedback 128: native Write/Edit/MultiEdit/NotebookEdit outside the worktree are denied. Harness-files tools are
+// not: the backend resolves their relative paths into the worktree. No worktree, or a harness module that will not
+// load: no deny (a hook must not wedge the session).
+export async function worktreeDeny(input, env, readTranscript) {
+  if (!NATIVE_WRITES.has(input.tool_name)) return null;
+  const tool = toolOf(input.tool_name);
+  if (!tool?.edits) return null;
+  let api;
+  try {
+    api = await harnessModule(hookRoot(input, env), "files/worktree.mjs");
+  } catch {
+    return null;
+  }
+  let worktree = String(env[api.WORKTREE_ENV] ?? "").trim();
+  if (!worktree && readTranscript) {
+    try {
+      worktree = WORKTREE_NOTE.exec(readTranscript())?.[1] ?? "";
+    } catch {
+      worktree = "";
+    }
+  }
+  if (!worktree) return null;
+  worktree = path.resolve(worktree);
+  const cwd = input.cwd || hookRoot(input, env);
+  const outside = [];
+  for (const p of tool.edits(input.tool_input ?? {})) {
+    if (typeof p !== "string" || !p) continue;
+    let abs;
+    try {
+      abs = api.absolutePath(p, cwd);
+    } catch {
+      continue;
+    }
+    if (!api.insideWorktree(abs, worktree)) outside.push(p);
+  }
+  if (!outside.length) return null;
+  const reason = outside.map((p) => api.outsideWorktreeMessage(worktree, p)).join("\n");
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+}
 
 const PREFIX = "File I/O: ";
 const WITH_MOD = "when the harness-files tools are available, else native Read/Edit";
@@ -203,6 +247,10 @@ export function postMessages(input) {
 export async function runIoGuard(input, { env = process.env, tmpDir = os.tmpdir(), loadConfig = loadHookConfig, readTail = readTailText } = {}) {
   if (!toolOf(input.tool_name)) return null;
   const event = input.hook_event_name ?? ("tool_response" in input ? "PostToolUse" : "PreToolUse");
+  if (event === "PreToolUse") {
+    const denied = await worktreeDeny(input, env, () => (input.transcript_path ? readTail(input.transcript_path) : ""));
+    if (denied) return { output: denied };
+  }
   let out = [];
   if (event === "PostToolUse") out = postMessages(input);
   else if (input.transcript_path) {

@@ -4,8 +4,10 @@ import path from "node:path";
 import { UsageError, quoteName } from "../lib/cli.mjs";
 import { readText } from "../lib/io.mjs";
 import { id8, isInside } from "../lib/paths.mjs";
+import { noteDaemonCwd } from "../paseo-client/index.mjs";
 import { takeCapLock } from "./cap-lock.mjs";
 import { composePrompt } from "./prompts.mjs";
+import { agentScratch } from "./scratch.mjs";
 import { createWorktree, discardWorktree, releaseLease, stamp } from "./worktrees.mjs";
 
 export const NAME_MAX = 60;
@@ -108,9 +110,14 @@ export async function startAgent(ctx, session, spec) {
       cfg: ctx.cfg, root: ctx.root, task: spec.task, def: spec.def, kind: spec.kind, name: spec.name,
       leader: session.caller, ws: spec.ws, readOnly, worktree: wt, workdir: spec.workdir,
     });
-    return await session.createAgent({
-      sel: spec.sel, prompt, title: spec.name, name: spec.name, swarm: spec.swarm, cwd: wt?.path ?? spec.workdir ?? ctx.root, readOnly,
+    const cwd = wt?.path ?? spec.workdir ?? ctx.root;
+    const scratch = agentScratch(ctx.root, spec.name);
+    const agent = await session.createAgent({
+      sel: spec.sel, prompt, title: spec.name, name: spec.name, swarm: spec.swarm, cwd, readOnly,
+      worktree: wt?.path, scratch,
     });
+    noteDaemonCwd(session, agent, cwd, ctx.out);
+    return Object.assign(agent, { scratch });
   } catch (e) {
     // An unconfirmed archive leaves a live worker using this tree (CR-FND-02).
     if (wt && (!e.agentId || e.archived === true)) discardWorktree(wt);

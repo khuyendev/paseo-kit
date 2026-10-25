@@ -98,6 +98,9 @@ Options are `--key value` only; a value may itself start with `--`. Prompts: exa
   `--worktree` (spawn only) creates `<repo>/.claude/worktrees/<name>-<stamp>` on branch `harness/<name>-<stamp>`; the
   agent edits only there. The adapter's `worktree_setup` paths (git-ignored dependency folders) are copied or linked in
   before the agent starts. Worktrees are kept for you to merge; `ph worktrees --prune` cleans up afterwards.
+  A worktree agent's harness-files relative paths resolve in the worktree; a write outside it, and a native
+  Write/Edit/MultiEdit/NotebookEdit outside it, is refused with the worktree path. If the daemon still starts the
+  agent in the main checkout, one log line says `daemon placed agent in <actual>, not <requested>`.
 
 ## What every first prompt carries
 
@@ -239,5 +242,9 @@ agents): archive idle agents first with `ph archive --idle`, since only archivin
 (`a live subagent already has the name ...`) names each live agent's id: `ph result <id>` reads it, `ph archive <id>`
 frees the name. A workflow call
 does not wait it out: it waits at most `wait_timeout_s` per call, and calls run one after another. Both caps count this
-caller's agents only. An agent stopped for a permission it was not granted, or failing with an error, shows in
+caller's agents only. Workflow, spawn and fanout agents get `TMPDIR`, `TMP` and `TEMP` pointed at a scratch dir
+(`<runDir>/tmp` for a workflow, removed when the run ends done and kept when it fails or pauses;
+`_workspace/_scratch/<name>` for spawn and fanout, removed after a successful `fanout --collect`). A tool permission
+nobody can approve is denied (use that scratch dir, stay inside the worktree) and the agent continues, up to 3 times
+per turn; the next one stops it. An agent stopped for a permission it was not granted, or failing with an error, shows in
 `ph watch` as `failed <name> <id8>: ...`; read it with `ph result <name>`.
