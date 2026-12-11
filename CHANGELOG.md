@@ -6,6 +6,14 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- Audit safety fixes (owner 2026-12-11: "Ok sửa lần lượt toàn bộ"). H-5: `ph archive --run`, `ph workflow stop` and the
+  self-repair guard judge a run's runner by its pid AND its process start time (`runnerAlive`), so a pid Windows handed
+  to a later process is never killed, never sent a stop and never locks the composition files. H-8: `ph workflow
+  --resume <id>` refuses while that run's runner is still live (it would archive the source's in-flight agents) and names
+  watch-run, workflow stop and archive --run. H-6: the file lock behind `ph gsd commit` and STATE writes waits on a
+  Windows EPERM/EACCES/EBUSY (lock being deleted) as on EEXIST. H-7: a fanout block or agent named `.`, `..` or only dots
+  is refused, and the scratch cleanup removes only `_workspace/_scratch/<name>` or a run's `tmp`, never `_workspace`.
+  Checks: tests/fb15/audit-safety.test.mjs (6 tests), full suite.
 - gsd-plan follows upstream GSD plan-phase; the kit's own planning mechanics are removed (owner 2026-12-11: "bỏ các cơ
   chế lập plan riêng của kit so với upstream luôn"; standing policy: kit flows follow gsd-core, kit-only locks and
   replans are defects). The run is now upstream's spine at the vendored pin: preconditions, research decision (5.1:

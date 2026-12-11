@@ -45,6 +45,9 @@ export function checkBlockNames(blocks) {
   const files = new Map();
   for (const { name } of blocks) {
     if (!name) throw new UsageError("a block has no name");
+    // Audit H-7: the name is also a file and a scratch folder name; "." or ".." would name the parent folder, which
+    // --collect then removes.
+    if (/^\.+$/.test(safeName(name))) throw new UsageError(`block name '${name}' is not a usable file name`);
     if (seen.has(name)) throw new UsageError(`duplicate block name ${name}`);
     seen.add(name);
     const key = safeName(name).toLowerCase();

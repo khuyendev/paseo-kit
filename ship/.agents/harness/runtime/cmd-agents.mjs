@@ -6,7 +6,7 @@ import { assertPromptSize, pruneArchivedAgents } from "../paseo-client/index.mjs
 import { UsageError, errText, failedLine } from "../lib/cli.mjs";
 import { readJsonIf, writeJsonAtomic } from "../lib/io.mjs";
 import { id8, isInside, resolveInside } from "../lib/paths.mjs";
-import { killPidTree, pidAlive } from "../lib/proc.mjs";
+import { killPidTree, runnerAlive } from "../lib/proc.mjs";
 import { resolveModel } from "./models.mjs";
 import { resultJson } from "./result.mjs";
 import { RUN_FILES, readJournal } from "../workflow/journal.mjs";
@@ -187,8 +187,8 @@ async function runAgents(ctx, session, own) {
   const info = readJsonIf(file);
   if (!info) throw new Error(`no run ${runId} (${file})`);
   // G166: the shell commands the runner started are its descendants and go with it. Once the runner is gone nothing
-  // records them, so they are not stopped (ph skill).
-  if (info.status === "running" && pidAlive(info.pid)) {
+  // records them, so they are not stopped (ph skill). Audit H-5: a pid now held by a later process is not killed.
+  if (info.status === "running" && runnerAlive(info)) {
     try {
       killPidTree(info.pid);
       ctx.out(`stopped runner pid ${info.pid}`);

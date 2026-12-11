@@ -106,6 +106,8 @@ function reapStaleLock(lock) {
   }
 }
 
+const BUSY_LOCK_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+
 // Runs fn while holding the lock file; the holder removes only the lock it created.
 export function withFileLock(lock, fn) {
   fs.mkdirSync(path.dirname(lock), { recursive: true });
@@ -116,8 +118,10 @@ export function withFileLock(lock, fn) {
       fs.writeFileSync(lock, mine, { flag: "wx" });
       break;
     } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-      reapStaleLock(lock);
+      // Audit H-6: on Windows, creating the lock while its holder is deleting it fails EPERM (delete pending) or
+      // EACCES/EBUSY; the lock is still taken, so wait as for EEXIST instead of failing the commit or STATE write.
+      if (e.code !== "EEXIST" && !(process.platform === "win32" && BUSY_LOCK_CODES.has(e.code))) throw e;
+      if (e.code === "EEXIST") reapStaleLock(lock);
       if (Date.now() - start > LOCK_WAIT_MS) throw fail(`${path.basename(lock)} is held (${lock})`);
       pause(25 + Math.floor(Math.random() * 50));
     }

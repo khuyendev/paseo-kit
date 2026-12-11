@@ -181,8 +181,9 @@ export const MSG = {
   liveRun: (run, files, ph, overlay) => `Self-repair boundary (kit feedback 87): workflow run ${run.runId} of this project is live (runner pid ${run.pid}), and ${files.join(", ")} ${files.length > 1 ? "are" : "is"} the composition or harness config it runs on. Wait for the run to end (\`${ph} watch-run ${run.runId}\`) or stop it (\`${ph} archive --run ${run.runId} --reason <text>\`), then make the change between runs through harness-evolve.${overlay ? ` A tier change alone (tiers, tier_aliases, default_tier, gsd.roles) is allowed with native Edit or Write; \`${ph} model ${run.runId} <tier>\` switches the run's live agents now.` : ""}`,
 };
 
-// The newest run of the project whose run.json says running and whose runner is alive (default runs dir only).
-export function liveRunOf(root, { runsRel, runFile, readJsonIf, pidAlive }) {
+// The newest run of the project whose run.json says running and whose runner is alive (default runs dir only). Audit H-5:
+// `isRunner(info)` also rejects a pid a later process reuses, so a crashed run does not lock the composition files.
+export function liveRunOf(root, { runsRel, runFile, readJsonIf, pidAlive, isRunner = () => true }) {
   const dir = path.join(root, runsRel);
   let names;
   try {
@@ -195,7 +196,7 @@ export function liveRunOf(root, { runsRel, runFile, readJsonIf, pidAlive }) {
     try {
       info = readJsonIf(path.join(dir, name, runFile));
     } catch {}
-    if (info?.status === "running" && pidAlive(info.pid)) return { runId: info.runId ?? name, pid: info.pid };
+    if (info?.status === "running" && pidAlive(info.pid) && isRunner(info)) return { runId: info.runId ?? name, pid: info.pid };
   }
   return null;
 }
@@ -235,7 +236,7 @@ export async function runSelfRepairGuard(input, { env = process.env, loadConfig 
   const [{ DEFAULT_RUNS_DIR, RUN_FILES }, io, proc, { phCommand }] = await Promise.all([
     harnessModule(root, "workflow/journal.mjs"), harnessModule(root, "lib/io.mjs"), harnessModule(root, "lib/proc.mjs"), harnessModule(root, "lib/cli.mjs"),
   ]);
-  const live = liveRunOf(root, { runsRel: DEFAULT_RUNS_DIR, runFile: RUN_FILES.run, readJsonIf: io.readJsonIf, pidAlive: pidAlive ?? proc.pidAlive });
+  const live = liveRunOf(root, { runsRel: DEFAULT_RUNS_DIR, runFile: RUN_FILES.run, readJsonIf: io.readJsonIf, pidAlive: pidAlive ?? proc.pidAlive, isRunner: pidAlive ? undefined : (info) => proc.runnerAlive(info) });
   if (!live) return warning ? { warning } : null;
   const isOverlay = (t) => t.views.some((v) => v.atRoot && fold(v.rel) === fold(OVERLAY_REL));
   const denied = composition.filter((t) => {

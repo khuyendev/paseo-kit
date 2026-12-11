@@ -7,7 +7,7 @@ import path from "node:path";
 import { PH_FILE, UsageError, errText } from "../lib/cli.mjs";
 import { readText, writeJsonAtomic, readJsonIf } from "../lib/io.mjs";
 import { resolveInside, samePath } from "../lib/paths.mjs";
-import { pidAlive } from "../lib/proc.mjs";
+import { runnerAlive } from "../lib/proc.mjs";
 import { runWorkflow } from "./engine.mjs";
 import { RUN_FILES, STOP_AT, checkRunId, loadInFlight, loadJournalCache, newRunId, parseBudget, readJournal, readStopRequest, runsDirOf, runsDirSuffix } from "./journal.mjs";
 import { METRICS_REL, appendRecords, runRecord } from "./metrics.mjs";
@@ -63,6 +63,12 @@ async function prepare(ctx, deps) {
   if (opts.resume !== undefined) checkRunId(opts.resume, "--resume");
   if (opts["run-id"] !== undefined) checkRunId(opts["run-id"], "--run-id");
   const prevDir = opts.resume !== undefined ? path.join(runsDir, opts.resume) : null;
+  // Audit H-8: a resume takes over the source run's in-flight agents (it archives the live ones). A source whose runner
+  // is still that run's process is not dead: resuming it would kill its workers under it.
+  const prevInfo = prevDir ? readJsonIf(path.join(prevDir, RUN_FILES.run)) : null;
+  if (prevInfo?.status === "running" && runnerAlive(prevInfo)) {
+    throw new UsageError(`run ${opts.resume} is still running (runner pid ${prevInfo.pid}); wait for it (${ctx.ph} watch-run ${opts.resume}) or stop it (${ctx.ph} workflow stop ${opts.resume}, or ${ctx.ph} archive --run ${opts.resume}), then resume`);
+  }
   // Read before the first await, so a prune of the source run after this point cannot empty the cache (G136) or lose
   // the calls it left running (G123).
   const cache = prevDir ? loadJournalCache(path.join(prevDir, RUN_FILES.journal)) : new Map();
@@ -334,7 +340,7 @@ function stopCommand(ctx) {
   const info = readJsonIf(path.join(runDir, RUN_FILES.run));
   if (!info) throw new UsageError(`no run ${runId} in ${runsDir}`);
   if (info.status !== "running") throw new UsageError(`run ${runId} is not running (status ${info.status}); nothing to stop`);
-  if (!pidAlive(info.pid)) throw new UsageError(`the runner of ${runId} (pid ${info.pid}) is gone; end the run with ${ctx.ph} archive --run ${runId}${runsDirSuffix(ctx.root, runsDir)}`);
+  if (!runnerAlive(info)) throw new UsageError(`the runner of ${runId} (pid ${info.pid}) is gone; end the run with ${ctx.ph} archive --run ${runId}${runsDirSuffix(ctx.root, runsDir)}`);
   const reason = typeof ctx.opts.reason === "string" && ctx.opts.reason.trim() ? ctx.opts.reason.replace(/\s+/g, " ").trim().slice(0, STOP_REASON_MAX_CHARS) : null;
   writeJsonAtomic(path.join(runDir, RUN_FILES.stop), { at, requestedAt: new Date(ctx.clock.now()).toISOString(), reason });
   ctx.out(`stop requested ${runId} at the next ${at}: the running agents finish, the wave commits, then the run ends paused`);

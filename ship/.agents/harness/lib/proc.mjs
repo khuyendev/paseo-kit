@@ -62,6 +62,16 @@ export function runnerLive(info, { alive = pidAlive, starts } = {}) {
   return proc <= runAt + RUNNER_START_SLACK_MS;
 }
 
+/**
+ * Audit H-5: run.json's runner is alive AND is still the process that started the run, judged with one process-list call.
+ * A pid Windows handed to a later process is not the runner, so nothing kills, stops or resumes over it. Status is not
+ * checked here; the caller does.
+ */
+export function runnerAlive(info, { alive = pidAlive, startsOf = processStartTimes } = {}) {
+  if (!alive(info?.pid)) return false;
+  return runnerLive({ ...info, status: "running" }, { alive, starts: startsOf([info.pid]) });
+}
+
 export const realClock = Object.freeze({
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
