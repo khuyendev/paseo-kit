@@ -6,6 +6,15 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- ai-orchestrator follows the agent playbook (owner 2026-12-11: "Sửa"). Added: DoD items checkable by a command where
+  possible; parallel work only on independent scopes (no two agents write one file), each agent with its paths, boundary
+  and stop condition, and one join step; one fixed reply shape (status, changed files and lines, commands and results,
+  uncertainties; checked JSON through a workflow `schema`); command checks before review, and a reviewer that is a fresh
+  read-only agent given the DoD, diff and evidence, not the first agent's conclusion; fix loops capped at 3 rounds per
+  problem and stopped when a failure repeats twice (GSD workflows keep their own limits), `--budget` on workflows, no
+  weakening of checks; irreversible actions (push, deploy, publish, data deletion, history rewrite, machine config) only by
+  the main session after the owner confirms. Prompts changed: ai-orchestrator SKILL.md (3.7 KB -> 5.8 KB). Checks:
+  HARN-17, full suite.
 - The harness-files session lock (owner 2026-12-11: "Ok sửa lần lượt toàn bộ"; the CI workflow was left out of the push,
   owner: the GitHub token has no `workflow` scope). The FTOL-15 flake was a real race: a waiter that judged the session lock stale moved it aside even when a live holder had just re-created
   it, a third process then created a new lock, and two file operations held the session at once (two equal fix IDs);
