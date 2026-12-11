@@ -4,14 +4,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { skillText } from "../helpers/skills.mjs";
 import { KIT_DIR, SHIP_DIR } from "../helpers/temp.mjs";
 
 // Line endings depend on the checkout (core.autocrlf on Windows); these checks compare text, not bytes.
 const read = (p) => fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");
-const planSkill = read(path.join(SHIP_DIR, ".claude", "skills", "gsd-plan", "SKILL.md"));
+// The standalone review's detail lives in the skill's references/plan-review.md.
+const planSkill = skillText("gsd-plan");
 const script = read(path.join(SHIP_DIR, ".agents", "workflows", "gsd-plan-review.js"));
 const interfaces = read(path.join(KIT_DIR, "docs", "INTERFACES.md"));
-const standalone = /### Standalone plan review[\s\S]*?(?=\n##|$)/.exec(planSkill)?.[0] ?? "";
+const standalone = /# gsd-plan: standalone plan review[\s\S]*?(?=\n# |$)/.exec(planSkill)?.[0] ?? "";
 const row = (name) => interfaces.split("\n").find((l) => l.startsWith(`| \`${name}\``));
 
 test("G044 the gsd-plan skill documents the standalone plan review: invocation, arguments and the research default", () => {

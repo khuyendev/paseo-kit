@@ -501,11 +501,13 @@
     ".claude/skills/gsd-debug/SKILL.md",
     ".claude/skills/gsd-discuss/SKILL.md",
     ".claude/skills/gsd-execute/SKILL.md",
+    ".claude/skills/gsd-execute/references/run-details.md",
     ".claude/skills/gsd-forensics/SKILL.md",
     ".claude/skills/gsd-map-codebase/SKILL.md",
     ".claude/skills/gsd-new-project/SKILL.md",
     ".claude/skills/gsd-pause/SKILL.md",
     ".claude/skills/gsd-plan/SKILL.md",
+    ".claude/skills/gsd-plan/references/plan-review.md",
     ".claude/skills/gsd-progress/SKILL.md",
     ".claude/skills/gsd-quick/SKILL.md",
     ".claude/skills/gsd-research/SKILL.md",
@@ -528,7 +530,9 @@
     ".claude/skills/harness/references/team-examples.md",
     ".claude/skills/harness/references/team-patterns.md",
     ".claude/skills/harness/references/workflow-recipes.md",
-    ".claude/skills/ph/SKILL.md"
+    ".claude/skills/ph/SKILL.md",
+    ".claude/skills/ph/references/run-log.md",
+    ".claude/skills/ph/references/reports.md"
   ],
   "composition": [
     ".agents/workflows/gsd-debug.js",

@@ -4,11 +4,13 @@ import path from "node:path";
 import test from "node:test";
 import { loadKitConfig } from "../../ship/.agents/harness/config.mjs";
 import { assertErrLine, assertExit, assertLine } from "../helpers/assert.mjs";
+import { skillText } from "../helpers/skills.mjs";
 import { SHIP_DIR, makeTempDir } from "../helpers/temp.mjs";
 import { setup } from "./setup.mjs";
 
 const RUNTIME = path.join(SHIP_DIR, ".agents", "harness", "runtime");
-const SKILL = fs.readFileSync(path.join(SHIP_DIR, ".claude", "skills", "ph", "SKILL.md"), "utf8");
+// SKILL.md and its references/ (the watchdog table and the reports moved there).
+const SKILL = skillText("ph");
 const runtimeSources = () => fs.readdirSync(RUNTIME).filter((f) => f.endsWith(".mjs")).map((f) => [f, fs.readFileSync(path.join(RUNTIME, f), "utf8")]);
 
 test("PHCL-01 runtime code reads no kit path from a manifest and imports only inside .agents/harness", () => {

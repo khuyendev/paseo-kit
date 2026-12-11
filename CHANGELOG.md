@@ -6,6 +6,16 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- Leaner kit skills (owner 2026-12-11: "giữ mục 4"; the playbook rule "load only relevant context"). Detail sections move
+  verbatim into each skill's `references/`, loaded when a stop or result needs them; SKILL.md keeps a summary that names
+  every answer verb: gsd-execute 35 KB -> 11 KB (`references/run-details.md`), ph 28 KB -> 22 KB (`references/reports.md`:
+  run-stats, evolve-stats, review-stats, hand-edit log; `references/run-log.md`: log lines and the watchdog table, with
+  the main limits kept in SKILL.md), gsd-plan 18 KB -> 16 KB (`references/plan-review.md`). The harness skill is not cut:
+  it is the carried upstream method text (HARN-01). ph SKILL.md also says why a session agent is archived at run end
+  (post-mortem; a later run starts a fresh agent and never adopts an archived one, audit M-3). An existing project keeps
+  its own gsd-execute project section until harness-evolve changes it; new installs get the summary. Prompts changed:
+  gsd-execute, ph and gsd-plan SKILL.md and their new references. Checks: G044, G159, G208, PHCL-04 read SKILL.md with
+  its references (`tests/helpers/skills.mjs`), full suite.
 - The served model version is recorded (owner 2026-12-11: "Ok sửa lần lượt toàn bộ"; with latest-version aliases a run no
   longer said which version answered). Claude Code writes the gateway's answer model (`claude-opus-5-5` behind
   `claude-opus[1m]`) on every assistant line of the agent's transcript; the new `paseo-client/served.mjs` reads it through

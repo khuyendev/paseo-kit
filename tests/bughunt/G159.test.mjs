@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createFakeClock } from "../fakes/fake-clock.mjs";
+import { skillText } from "../helpers/skills.mjs";
 import { SHIP_DIR } from "../helpers/temp.mjs";
 import { setup } from "../workflow/helpers.mjs";
 
@@ -39,7 +40,7 @@ test("G159 a multi-line or long stop reason is shown on one line of at most 300 
 });
 
 test("G159 the ph skill says which watch lines are printed by default and how several runs are prefixed", () => {
-  const doc = fs.readFileSync(path.join(SHIP_DIR, ".claude", "skills", "ph", "SKILL.md"), "utf8");
+  const doc = skillText("ph");
   assert.ok(doc.includes("`ph watch-run RUNID --all` prints every line below."));
   assert.ok(doc.includes("each line starts with `[<last 4 characters of the run id>] `."));
   assert.ok(doc.includes("grep --line-buffered -E '(^|\\] )(phase |agent (start|done) )'"));

@@ -4,10 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { SHIP_DIR } from "../helpers/temp.mjs";
+import { skillText } from "../helpers/skills.mjs";
 
-const SKILL = path.join(SHIP_DIR, ".claude", "skills", "ph", "SKILL.md");
-const row = () => fs.readFileSync(SKILL, "utf8").split("\n").find((l) => l.includes("`watchdog_repeat_calls`"));
+const row = () => skillText("ph").split("\n").find((l) => l.includes("`watchdog_repeat_calls`"));
 
 test("G208 the ph skill counts repeat calls since the last prompt, not in a row", () => {
   const line = row();

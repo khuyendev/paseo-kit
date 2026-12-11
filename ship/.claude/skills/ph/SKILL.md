@@ -137,8 +137,8 @@ Native autocompact is never touched.
 
 Consent first (see the rules above). A workflow script is JavaScript run by `ph workflow`; every `agent()` call is
 one Paseo agent created by the runner. A one-shot call that returns has its reply journaled and its agent deleted; a
-failed call's agent is archived. A session agent is archived at run end, since a later run may adopt it; `keep: true`
-leaves it live. The method's recipes are in
+failed call's agent is archived. A session agent is archived at run end (for post-mortem reading; a later run starts a
+fresh agent for that session, it never adopts an archived one); `keep: true` leaves it live for a later run to adopt. The method's recipes are in
 `.claude/skills/harness/references/workflow-recipes.md` (fan-out with adversarial verification, judge panel, loop
 until dry, budget-aware loop, custom type + schema + effort, tier choice).
 
@@ -162,26 +162,7 @@ until dry, budget-aware loop, custom type + schema + effort, tier choice).
   <runId>`; gsd-execute's `stopAfterWave` arg pauses the same way and is removed or raised for the rerun). Use it
   instead of killing a runner to update the kit between waves; `ph archive --run` is the hard stop. A paused run is
   kept by `ph runs --prune`.
-- Every ended run appends one line to `_workspace/harness-metrics.jsonl`, which pruning keeps. `ph evolve-stats
-  [--agent A] [--workflow N] [--since YYYY-MM-DD]` prints it per agent version (agent, role-text hash, model,
-  effort) and per workflow, with a suggested `--budget` (4 x the median output tokens of a run), then every project
-  skill with the times the model invoked it (`_workspace/skill-usage.jsonl`); `--import [--runs-dir D]` first adds ended
-  runs that are not in it yet. `harness-evolve`
-  reads it (harness skill, `references/kit-adapter.md` section 11).
-- `ph review-stats [--phase NN]` reports how the gsd-execute code review performed, from the phases'
-  `review/*.json` records: findings by severity and gate status, verifier verdicts of gated findings, confirmed
-  findings resolved at the resolution check, likelihood against findings judged real or false, and the later fate of
-  non-blocking findings. Record that fate when a deferred finding is settled: `ph review-stats outcome PLAN:FINDING
-  fixed|not-hold|duplicate|wont-fix [--note T]` (`_workspace/review-outcomes.jsonl`; the ids of `deferred.md`). A fate
-  binds to that finding's content (id, file, line, class, description, trigger), so a rerun that reuses the id for
-  another defect does not inherit it. When PLAN:FINDING names different findings in several records, the fate goes to
-  the newest record's finding and the output says so. Outcome lines without that fingerprint (written before) are
-  reported as not applied.
-  `--stage checker|plan|code [--runs-dir D]` reports one review stage instead: findings by fate (from the
-  phases' `prereview/*.json` records for the pre-code stages), confirmed findings, review and fix cost from the run
-  journals with the cost per confirmed finding, and escapes (confirmed code findings tagged plan-catchable and the plan-
-  defect halts, red gates and fix calls of execute; for code, non-blocking findings later recorded fixed).
-  The default report also counts the hand fixes logged with `ph gsd hand-edit record` (kit feedback 68) per cause category and phase and prints a category (not `other`) logged twice as `kit defect candidate`. `ph gsd hand-edit scan <phase>` lists what changed outside the flow since the last record (plans, artifacts, transferred owned files; never what the flow made: a generator output, a fixer's edit a flow commit holds, a file a run of the phase wrote, listed as `flowMade`), `record <phase> <HE-n|plan:<id>|file> --category contract-drift|wrong-api|owns-reach|test-fixture|other --note <one line, at most 300 characters> [--amend]` logs the cause (`--amend` replaces the note of a record already logged and keeps the previous notes on `history`) (also for a hand fix no scan saw), `list <phase>` shows the log. `record` warns when the file's plan is already committed: the next execute run commits that file as the plan's follow-up before any agent, unless a plan that is not committed also owns it, in which case the warning names `ph gsd hand-edit.attach <phase> <HE-n|file> --plan <id>` (the plan must not be committed; its commit then takes the file). `ph gsd revisions record <phase> plans` without `--settings` keeps the settings digest of the key's earlier record, so hand-recorded plans are kept by the next gsd-plan run; it warns when no digest exists.
+- Reports (details in `references/reports.md`): every ended run appends one line to `_workspace/harness-metrics.jsonl`; `ph run-stats <runId>`, `ph evolve-stats` (per agent version and workflow, with a suggested `--budget`), `ph review-stats` (code review, `--stage checker|plan|code`) and the `ph gsd hand-edit scan|record|list` log.
 
 Authoring rules:
 - Guard `null` per stage (an `agent()` call returns `null` with a journaled reason when it fails) and
@@ -200,40 +181,7 @@ Trusted code, no sandbox:
 - A busy loop in a script hangs the runner (there is no body timeout).
 - Budget is checked before each new call, so agents already running can overshoot it.
 
-Log lines (`log.txt`, the lines `ph watch-run` follows). `ph watch-run RUNID` prints only the `log`, `phase` and
-`workflow` lines and the `agent done ... null` lines; `ph watch-run RUNID --all` prints every line below. `--quiet` prints
-only the line that ends the watch. With several
-run ids each line starts with `[<last 4 characters of the run id>] `. Filter with `--line-buffered` so the pipe does
-not hold lines back, and match both forms: `ph watch-run RUNID --all | grep --line-buffered -E '(^|\] )(phase |agent (start|done) )'`.
-
-| line | meaning |
-| --- | --- |
-| `workflow start <runId> <runDir>` | run started |
-| `phase <title>` | the script called `phase()` |
-| `log <message>` | the script's `log()`; also `log warning: ...`, `log nested workflow <path>`, `log watchdog: ...` |
-| `agent start #<n> <label> <id8> <model>` | a call created its agent |
-| `agent prompt #<n> <label> <chars> chars` | the first prompt of a call, and how long it is (kit feedback 117) |
-| `agent done #<n> <label> ok\|null (<reason>) tokens=<n> cost=<usd\|?> <s>s` | a call finished |
-| `agent cached #<n> <label>` | a resumed run reused a recorded result |
-| `shell start #<n> <command>` / `shell done #<n> code=<c> <s>s` | a `shell()` call |
-| `workflow done <runId>: ...` / `workflow failed <runId>: ...` / `workflow paused <runId>: ...` | the run ended (paused: stopped at a wave boundary by `ph workflow stop` or the script's own args; the `next:` line after it says how to continue) |
-| `workflow failed <runId>: runner exited with code <n> ...` / `uncaught error: ...` / `signal <SIG>` | the runner ended by itself with the run still running; its reason is also in run.json `error` |
-| `` next: resume with `ph workflow --resume <runId> --detach`; ... `` | printed after a failed or interrupted run; resume it with that command (the journal keeps the agents that finished) |
-
-Watchdog of workflow agents (config keys, shipped values; 0 disables a limit, `watchdog_enabled: false` arms no steering).
-Time counts model time since the last prompt, tool time excluded. Teammates get no automatic stop. Silence
-(`agent_silent_s`) is only a report: it does not nudge, interrupt, stop or archive, including for spawn and fanout.
-
-| key | shipped | effect |
-| --- | --- | --- |
-| `agent_nudge_s` | 2700 | one steering message after this much model time |
-| `agent_stop_s` | 5400 | the agent is stopped and the call returns `null` |
-| `agent_tool_stuck_s` | 900 | a tool call open this long is interrupted once with a retry message |
-| `agent_file_tool_stuck_s` | 180 | the same for the file tools |
-| `agent_silent_s` | 300 | no stream event for this long is a stall line (workflow log, `ph fanout --collect`, `ph watch-agents`); not a stop |
-| `watchdog_repeat_calls` | 3 | identical tool calls since the last prompt (not necessarily in a row; a write resets the count) before a loop warning |
-| `watchdog_same_file_reads` | 6 | reads of one file before a reread warning |
-| `watchdog_reads_without_write` | 40 | reads without a write before a piecemeal warning |
+Log lines and watchdog: `ph watch-run RUNID` follows a run's `log.txt` (`--quiet` prints only the line that ends the watch, `--all` every line); the line formats are in `references/run-log.md`. A workflow agent gets one steering message after `agent_nudge_s` (2700) of model time and is stopped after `agent_stop_s` (5400); a tool call open `agent_tool_stuck_s` (900) is interrupted once; silence (`agent_silent_s`, 300) is only reported. The full watchdog table is in `references/run-log.md`.
 
 ## When something is wrong
 
