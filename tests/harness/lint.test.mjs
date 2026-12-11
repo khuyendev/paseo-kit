@@ -17,7 +17,7 @@ Write handlers in src/routes/.
 `;
 
 const triggers = (skill, should = 10, near = 10) => JSON.stringify({
-  skill, date: "2026-10-20", model: "circle/gpt-6-luna-fast[1m]",
+  skill, date: "2026-10-20", model: "circle/claude-haiku",
   requests: [...Array(should).fill(0).map((_, i) => ({ text: `do ${i}`, should_trigger: true, triggered: true })),
     ...Array(near).fill(0).map((_, i) => ({ text: `other ${i}`, should_trigger: false, triggered: false }))],
   precision: 1, recall: 1,

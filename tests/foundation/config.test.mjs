@@ -227,7 +227,7 @@ const GOLDEN = {
   agent_providers: { circle: "circle-agent" },
   agent_provider_disallowed_tools: ["Agent", "AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync", "EnterPlanMode",
     "EnterWorktree", "ExitPlanMode", "ExitWorktree", "ListAgents", "Monitor", "PushNotification", "ReportFindings", "ScheduleWakeup",
-    "SendMessage", "WebSearch", "Workflow"],
+    "SendMessage", "Workflow"],
   agent_provider_env: { ENABLE_TOOL_SEARCH: "true", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
   main_provider_disallowed_tools: ["Agent", "Workflow"],
   max_subagents: 20,

@@ -7,7 +7,7 @@ import { phCommand } from "../../ship/.agents/harness/lib/cli.mjs";
 import { isReadOnlyTools, loadAgentDef, splitFrontMatter } from "../../ship/.agents/harness/runtime/agents.mjs";
 import { parseFanout } from "../../ship/.agents/harness/runtime/fanout.mjs";
 import { resolveModel, selectModel } from "../../ship/.agents/harness/runtime/models.mjs";
-import { costUsd, priceKey } from "../../ship/.agents/harness/runtime/pricing.mjs";
+import { costUsd, priceKey, pricesOf } from "../../ship/.agents/harness/runtime/pricing.mjs";
 import { INCLUDES_HEADER, NOTE_READ_ONLY, NOTE_RETURN_VALUE, NOTE_SILENT, composePrompt, firstPromptNote } from "../../ship/.agents/harness/runtime/prompts.mjs";
 import { runNode } from "../helpers/run.mjs";
 import { SHIP_DIR, makeTempProject } from "../helpers/temp.mjs";
@@ -180,7 +180,12 @@ test("PHCL-14 the shipped price table prices every model of paseo/providers.json
   const providers = fs.readFileSync(path.join(SHIP_DIR, "..", "paseo", "providers.json"), "utf8");
   const models = new Set([...providers.matchAll(/"id":\s*"([^"]+)"/g)].map((m) => m[1]).filter((id) => !/^(off|low|medium|high|xhigh|max)$/.test(id)));
   assert.ok(models.size > 0);
-  for (const id of models) assert.notEqual(costUsd(table.models, `circle/${id}`, { input: 1e6, output: 1e6 }), null, id);
+  const prices = pricesOf(table);
+  for (const id of models) assert.notEqual(costUsd(prices, `circle/${id}`, { input: 1e6, output: 1e6 }), null, id);
+  for (const [alias, target] of Object.entries(table.aliases ?? {})) {
+    assert.ok(table.models[target], `${alias} -> ${target} has no entry`);
+    assert.equal(costUsd(prices, `circle/${alias}[1m]`, { input: 1e6, output: 1e6 }), costUsd(table.models, target, { input: 1e6, output: 1e6 }), alias);
+  }
   for (const [k, v] of Object.entries(table.models)) {
     for (const key of ["input", "output"]) assert.equal(typeof v[key], "number", `${k}.${key}`);
     assert.match(v.source, /^https:\/\//, k);

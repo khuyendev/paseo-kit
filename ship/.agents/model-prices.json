@@ -1,9 +1,31 @@
 {
-  "_note": "List API prices, USD per 1M tokens, of the models in the kit's paseo/providers.json and their fast variants. Keys are the model id after the provider prefix (circle/<id>, circle-agent/<id>; a [1m] suffix is dropped). longContext: the higher rate once a request passes thresholdTokens. These are public list prices from each provider's official page (source); a proxy's bill can differ. Kit-owned: kit.mjs update replaces this file unless the project edited it. checkedAt (top: the oldest entry) says when each entry was last compared with its source. Refresh in the kit: check every source page, update the numbers, checkedAt and the CHANGELOG.",
+  "_note": "List API prices, USD per 1M tokens, of the models in the kit's paseo/providers.json and their fast variants. Keys are the model id after the provider prefix (circle/<id>, circle-agent/<id>; a [1m] suffix is dropped). aliases maps a gateway alias that always serves the latest version (claude-opus, gpt-sol, ...) to the priced entry of that latest version; when the gateway moves an alias to a newer version, add the new entry and repoint the alias. longContext: the higher rate once a request passes thresholdTokens. These are public list prices from each provider's official page (source); a proxy's bill can differ. Kit-owned: kit.mjs update replaces this file unless the project edited it. checkedAt (top: the oldest entry) says when each entry was last compared with its source. Refresh in the kit: check every source page, update the numbers, checkedAt and the CHANGELOG.",
   "checkedAt": "2026-10-19",
   "currency": "USD",
   "unit": "per 1M tokens",
+  "aliases": {
+    "claude-opus": "claude-opus-5-5",
+    "claude-sonnet": "claude-sonnet-5-5",
+    "claude-haiku": "claude-haiku-5-5",
+    "claude-fable": "claude-fable-5-2",
+    "gpt-sol": "gpt-6.2-sol",
+    "gpt-astra": "gpt-6.2-astra",
+    "gpt-terra": "gpt-6.1-terra",
+    "gpt-lunna": "gpt-6-luna",
+    "gemini-neon": "gemini-4-neon",
+    "gemini-carbon": "gemini-4-carbon",
+    "gemini-hydrogen": "gemini-4-hydrogen"
+  },
   "models": {
+    "claude-fable-5-2": {
+      "checkedAt": "2026-12-11",
+      "input": 8,
+      "cachedInput": 0.2,
+      "cacheWrite": 10,
+      "output": 40,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "5m cache write $10, 1h cache write $16, cache hit $0.20 (0.025x). Fast mode $16 input, $80 output."
+    },
     "claude-haiku-4-5": {
       "checkedAt": "2026-10-22",
       "input": 1,
@@ -62,6 +84,33 @@
       "output": 3.75,
       "source": "https://ai.google.dev/pricing",
       "notes": "Official model ID is 'gemini-3.8-flash' (no '-high' variant listed on official page; thinking tokens are included in standard output price of $3.75). Standard pricing through Dec 31, 2026: input $0.75, cached input $0.075, output $3.75 (rises to $1.50/$0.15/$7.50 on Jan 1, 2027). No cache write fee; cache storage is $0.50/1M tokens/hour. Priority tier is available at $1.35 input, $0.135 cached input, $6.75 output."
+    },
+    "gemini-4-carbon": {
+      "checkedAt": "2026-12-11",
+      "input": 4,
+      "cachedInput": 0.2,
+      "cacheWrite": null,
+      "output": 20,
+      "source": "https://aistudio.google.com/docs/pricing",
+      "notes": "Paid tier, standard: input $4.00, cached input $0.20, output $20.00. No long-context tier listed."
+    },
+    "gemini-4-hydrogen": {
+      "checkedAt": "2026-12-11",
+      "input": 1.5,
+      "cachedInput": 0.075,
+      "cacheWrite": null,
+      "output": 7.5,
+      "source": "https://aistudio.google.com/docs/pricing",
+      "notes": "Paid tier, standard: input $1.50, cached input $0.075, output $7.50. No long-context tier listed."
+    },
+    "gemini-4-neon": {
+      "checkedAt": "2026-12-11",
+      "input": 3,
+      "cachedInput": 0.15,
+      "cacheWrite": null,
+      "output": 15,
+      "source": "https://aistudio.google.com/docs/pricing",
+      "notes": "Paid tier, standard: input $3.00, cached input $0.15, output $15.00. No long-context tier listed."
     },
     "gpt-6-astra": {
       "checkedAt": "2026-10-19",
@@ -146,6 +195,48 @@
       },
       "source": "https://developers.openai.com/api/docs/pricing",
       "notes": "Fast tier (formerly priority processing, renamed July 30, 2026). Short context (<=272k): input $4.00, cached input $0.20, cache write $5.00, output $20.00. Long context (>272k): input $8.00, cached input $0.40, cache write $10.00, output $30.00."
+    },
+    "gpt-6.1-terra": {
+      "checkedAt": "2026-12-11",
+      "input": 1,
+      "cachedInput": 0.05,
+      "cacheWrite": null,
+      "output": 5,
+      "longContext": {
+        "thresholdTokens": 272000,
+        "input": 2,
+        "output": 7.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "notes": "Short context (<=272k): input $1.00, cached input $0.05, output $5.00. Long context (>272k): input $2.00, cached input $0.10, output $7.50. Cache write price not listed."
+    },
+    "gpt-6.2-astra": {
+      "checkedAt": "2026-12-11",
+      "input": 8,
+      "cachedInput": 0.4,
+      "cacheWrite": null,
+      "output": 40,
+      "longContext": {
+        "thresholdTokens": 272000,
+        "input": 16,
+        "output": 60
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "notes": "Short context (<=272k): input $8.00, cached input $0.40, output $40.00. Long context (>272k): input $16.00, cached input $0.80, output $60.00. Cache write price not listed."
+    },
+    "gpt-6.2-sol": {
+      "checkedAt": "2026-12-11",
+      "input": 2,
+      "cachedInput": 0.1,
+      "cacheWrite": null,
+      "output": 10,
+      "longContext": {
+        "thresholdTokens": 272000,
+        "input": 4,
+        "output": 15
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "notes": "Short context (<=272k): input $2.00, cached input $0.10, output $10.00. Long context (>272k): input $4.00, cached input $0.20, output $15.00. Cache write price not listed."
     },
     "grok-4.7": {
       "checkedAt": "2026-10-19",

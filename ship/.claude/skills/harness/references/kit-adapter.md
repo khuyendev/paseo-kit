@@ -331,11 +331,11 @@ manual: record that you did them in the history row's Change cell.
 
 Every project skill the harness generates gets a trigger test: 10 requests that should invoke it and 10 near
 misses (step 6-4), each run in a fresh agent (`ph fanout --collect` or a workflow; inspect `skills` in the result
-JSON) on `circle/gpt-6-luna-fast[1m]` unless the owner names another model. Record it in
+JSON) on `circle/claude-haiku` unless the owner names another model. Record it in
 `.agents/skill-tests/<skill>/triggers.json`:
 
 ```json
-{"skill": "node-service", "date": "2026-10-20", "model": "circle/gpt-6-luna-fast[1m]",
+{"skill": "node-service", "date": "2026-10-20", "model": "circle/claude-haiku",
  "requests": [{"text": "...", "should_trigger": true, "triggered": true}],
  "precision": 1.0, "recall": 0.9}
 ```

@@ -7,7 +7,7 @@ import { validateTriggerRecord } from "../../ship/.agents/harness/adapter/record
 
 // The first `shouldHit` should-trigger requests and the first `nearHit` near misses report triggered: true.
 const record = ({ should = 10, near = 10, shouldHit = should, nearHit = 0, precision = 1, recall = 1 } = {}) => ({
-  skill: "web-stack", date: "2026-10-20", model: "circle/gpt-6-luna-fast[1m]",
+  skill: "web-stack", date: "2026-10-20", model: "circle/claude-haiku",
   requests: [...Array(should).fill(0).map((_, i) => ({ text: `do ${i}`, should_trigger: true, triggered: i < shouldHit })),
     ...Array(near).fill(0).map((_, i) => ({ text: `other ${i}`, should_trigger: false, triggered: i < nearHit })),
   ],

@@ -9,15 +9,15 @@
         "CLAUDE_CONFIG_DIR": "{{HOME}}/.claude-circle",
         "ANTHROPIC_BASE_URL": "{{secret:ANTHROPIC_BASE_URL}}",
         "ANTHROPIC_AUTH_TOKEN": "{{secret:ANTHROPIC_AUTH_TOKEN}}",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": "gpt-6-luna-fast[1m]",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5[1m]",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus[1m]",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet[1m]",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku",
         "API_TIMEOUT_MS": "3000000"
       },
       "models": [
         {
-          "id": "claude-opus-5-5[1m]",
-          "label": "Opus 5.5 (1M)",
+          "id": "claude-opus[1m]",
+          "label": "Claude Opus (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -43,8 +43,8 @@
           ]
         },
         {
-          "id": "claude-sonnet-5-5[1m]",
-          "label": "Sonnet 5.5 (1M)",
+          "id": "claude-sonnet[1m]",
+          "label": "Claude Sonnet (1M)",
           "isDefault": true,
           "thinkingOptions": [
             {
@@ -75,12 +75,58 @@
           ]
         },
         {
-          "id": "claude-haiku-4-5",
-          "label": "Haiku 4.5"
+          "id": "claude-haiku",
+          "label": "Claude Haiku",
+          "thinkingOptions": [
+            {
+              "id": "off",
+              "label": "Off"
+            },
+            {
+              "id": "low",
+              "label": "Low",
+              "isDefault": true
+            },
+            {
+              "id": "medium",
+              "label": "Medium"
+            },
+            {
+              "id": "high",
+              "label": "High"
+            }
+          ]
         },
         {
-          "id": "gpt-6.1-sol[1m]",
-          "label": "GPT-6.1 Sol (1M)",
+          "id": "claude-fable[1m]",
+          "label": "Claude Fable (1M)",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "Low"
+            },
+            {
+              "id": "medium",
+              "label": "Medium"
+            },
+            {
+              "id": "high",
+              "label": "High",
+              "isDefault": true
+            },
+            {
+              "id": "xhigh",
+              "label": "Extra High"
+            },
+            {
+              "id": "max",
+              "label": "Max"
+            }
+          ]
+        },
+        {
+          "id": "gpt-sol[1m]",
+          "label": "GPT Sol (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -106,8 +152,8 @@
           ]
         },
         {
-          "id": "gpt-6.1-sol-fast[1m]",
-          "label": "GPT-6.1 Sol Fast (1M)",
+          "id": "gpt-astra[1m]",
+          "label": "GPT Astra (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -133,8 +179,8 @@
           ]
         },
         {
-          "id": "gpt-6-astra[1m]",
-          "label": "GPT-6 Astra (1M)",
+          "id": "gpt-terra[1m]",
+          "label": "GPT Terra (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -160,8 +206,8 @@
           ]
         },
         {
-          "id": "gpt-6-astra-fast[1m]",
-          "label": "GPT-6 Astra Fast (1M)",
+          "id": "gpt-lunna[1m]",
+          "label": "GPT Lunna (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -187,35 +233,30 @@
           ]
         },
         {
-          "id": "gpt-6-luna-fast[1m]",
-          "label": "GPT-6 Luna Fast (1M)",
+          "id": "gemini-neon[1m]",
+          "label": "Gemini Neon (1M)",
           "thinkingOptions": [
             {
-              "id": "low",
-              "label": "Low"
-            },
-            {
-              "id": "medium",
-              "label": "Medium",
-              "isDefault": true
-            },
-            {
               "id": "high",
-              "label": "High"
-            },
-            {
-              "id": "xhigh",
-              "label": "Extra High"
-            },
-            {
-              "id": "max",
-              "label": "Max"
+              "label": "High",
+              "isDefault": true
             }
           ]
         },
         {
-          "id": "gemini-3.8-flash-high[1m]",
-          "label": "Gemini 3.8 Flash High (1M)",
+          "id": "gemini-carbon[1m]",
+          "label": "Gemini Carbon (1M)",
+          "thinkingOptions": [
+            {
+              "id": "high",
+              "label": "High",
+              "isDefault": true
+            }
+          ]
+        },
+        {
+          "id": "gemini-hydrogen[1m]",
+          "label": "Gemini Hydrogen (1M)",
           "thinkingOptions": [
             {
               "id": "high",
@@ -238,15 +279,16 @@
         "CLAUDE_CONFIG_DIR": "{{HOME}}/.claude-circle",
         "ANTHROPIC_BASE_URL": "{{secret:ANTHROPIC_BASE_URL}}",
         "ANTHROPIC_AUTH_TOKEN": "{{secret:ANTHROPIC_AUTH_TOKEN}}",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5[1m]",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5[1m]",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5",
-        "API_TIMEOUT_MS": "3000000"
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus[1m]",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet[1m]",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku",
+        "API_TIMEOUT_MS": "3000000",
+        "ENABLE_PROMPT_CACHING_1H": "1"
       },
       "models": [
         {
-          "id": "claude-opus-5-5[1m]",
-          "label": "Opus 5.5 (1M)",
+          "id": "claude-opus[1m]",
+          "label": "Claude Opus (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -272,8 +314,8 @@
           ]
         },
         {
-          "id": "claude-sonnet-5-5[1m]",
-          "label": "Sonnet 5.5 (1M)",
+          "id": "claude-sonnet[1m]",
+          "label": "Claude Sonnet (1M)",
           "isDefault": true,
           "thinkingOptions": [
             {
@@ -304,12 +346,58 @@
           ]
         },
         {
-          "id": "claude-haiku-4-5",
-          "label": "Haiku 4.5"
+          "id": "claude-haiku",
+          "label": "Claude Haiku",
+          "thinkingOptions": [
+            {
+              "id": "off",
+              "label": "Off"
+            },
+            {
+              "id": "low",
+              "label": "Low",
+              "isDefault": true
+            },
+            {
+              "id": "medium",
+              "label": "Medium"
+            },
+            {
+              "id": "high",
+              "label": "High"
+            }
+          ]
         },
         {
-          "id": "gpt-6.1-sol[1m]",
-          "label": "GPT-6.1 Sol (1M)",
+          "id": "claude-fable[1m]",
+          "label": "Claude Fable (1M)",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "Low"
+            },
+            {
+              "id": "medium",
+              "label": "Medium"
+            },
+            {
+              "id": "high",
+              "label": "High",
+              "isDefault": true
+            },
+            {
+              "id": "xhigh",
+              "label": "Extra High"
+            },
+            {
+              "id": "max",
+              "label": "Max"
+            }
+          ]
+        },
+        {
+          "id": "gpt-sol[1m]",
+          "label": "GPT Sol (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -335,8 +423,8 @@
           ]
         },
         {
-          "id": "gpt-6.1-sol-fast[1m]",
-          "label": "GPT-6.1 Sol Fast (1M)",
+          "id": "gpt-astra[1m]",
+          "label": "GPT Astra (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -362,8 +450,8 @@
           ]
         },
         {
-          "id": "gpt-6-astra[1m]",
-          "label": "GPT-6 Astra (1M)",
+          "id": "gpt-terra[1m]",
+          "label": "GPT Terra (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -389,8 +477,8 @@
           ]
         },
         {
-          "id": "gpt-6-astra-fast[1m]",
-          "label": "GPT-6 Astra Fast (1M)",
+          "id": "gpt-lunna[1m]",
+          "label": "GPT Lunna (1M)",
           "thinkingOptions": [
             {
               "id": "low",
@@ -416,35 +504,30 @@
           ]
         },
         {
-          "id": "gpt-6-luna-fast[1m]",
-          "label": "GPT-6 Luna Fast (1M)",
+          "id": "gemini-neon[1m]",
+          "label": "Gemini Neon (1M)",
           "thinkingOptions": [
             {
-              "id": "low",
-              "label": "Low"
-            },
-            {
-              "id": "medium",
-              "label": "Medium",
-              "isDefault": true
-            },
-            {
               "id": "high",
-              "label": "High"
-            },
-            {
-              "id": "xhigh",
-              "label": "Extra High"
-            },
-            {
-              "id": "max",
-              "label": "Max"
+              "label": "High",
+              "isDefault": true
             }
           ]
         },
         {
-          "id": "gemini-3.8-flash-high[1m]",
-          "label": "Gemini 3.8 Flash High (1M)",
+          "id": "gemini-carbon[1m]",
+          "label": "Gemini Carbon (1M)",
+          "thinkingOptions": [
+            {
+              "id": "high",
+              "label": "High",
+              "isDefault": true
+            }
+          ]
+        },
+        {
+          "id": "gemini-hydrogen[1m]",
+          "label": "Gemini Hydrogen (1M)",
           "thinkingOptions": [
             {
               "id": "high",
@@ -460,7 +543,7 @@
     "providers": [
       {
         "provider": "circle",
-        "model": "gemini-3.8-flash-high"
+        "model": "claude-haiku"
       }
     ]
   }

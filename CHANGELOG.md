@@ -6,6 +6,20 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- Providers, prices, WebSearch and the AGENTS.md block (owner 2026-12-11: "providers thì sửa đi, bảng giá thì do là nó
+  là model lastest nên cứ lấy giá model lastest version"; "bật lại websearch"; reporting block: "Bỏ phần Reporting").
+  `paseo/providers.json` ships only the gateway's latest-version aliases (`claude-opus[1m]`, `claude-sonnet[1m]`,
+  `claude-haiku`, `claude-fable[1m]`, `gpt-sol[1m]`, `gpt-astra[1m]`, `gpt-terra[1m]`, `gpt-lunna[1m]`,
+  `gemini-neon[1m]`, `gemini-carbon[1m]`, `gemini-hydrogen[1m]`), the `ANTHROPIC_DEFAULT_*_MODEL` env of both
+  providers points at the Claude aliases, and title generation uses `circle/claude-haiku`; apply still never removes a
+  model a machine already has. `model-prices.json` gains `aliases` (alias -> the priced entry of its latest version:
+  claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2, gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra,
+  gpt-6-luna, gemini-4-neon/carbon/hydrogen) and the new entries' list prices from the official pages (checked
+  2026-12-11); `ph result`, run-stats and evolve-stats price alias runs. Workers may use WebSearch again: it is no longer
+  in `agent_provider_disallowed_tools` (the researcher and debugger roles rely on it). The AGENTS.md block drops its
+  Reporting section (Blocked on me / Changed / Found headings and the `[UNVERIFIED]` rule); fix-the-product,
+  clean-up-only-yours and the planning-state rule stay. Prompts changed: AGENTS.md block, harness kit-adapter reference
+  (trigger-test model `circle/claude-haiku`). Checked: tests/machine, tests/ph, tests/install, tests/foundation.
 - The kit ships no Paseo plugin (owner 2026-12-11: "plugin thì bỏ đi, tao k dùng", all three). `plugins/office`,
   `plugins/planning-panel`, their smoke scripts and tests (`tests/ui/`, G165, G178, G195, G197-G199) and the habblaud
   port notice are removed; `machine apply` drops `--enable-paseo-plugins` (now a usage error) and its `npm ci` step,

@@ -7,7 +7,17 @@ import { readJsonIf } from "../lib/io.mjs";
 
 export const PRICES_REL = ".agents/model-prices.json";
 
-export const loadPrices = (root) => readJsonIf(path.join(root, PRICES_REL))?.models ?? {};
+// The table's models plus one entry per alias (`aliases`: a gateway alias that serves the latest version -> the priced
+// entry of that version), so `claude-opus[1m]` is priced as claude-opus-5-5 until the alias is repointed.
+export function pricesOf(table) {
+  const models = { ...(table?.models ?? {}) };
+  for (const [alias, target] of Object.entries(table?.aliases ?? {})) {
+    if (!Object.hasOwn(models, alias) && models[target]) models[alias] = { ...models[target], aliasOf: target };
+  }
+  return models;
+}
+
+export const loadPrices = (root) => pricesOf(readJsonIf(path.join(root, PRICES_REL)));
 
 // `circle-agent/model-x[1m]` -> `model-x`
 export const priceKey = (model) => String(model ?? "").replace(/^[^/]*\//, "").replace(/\[[^\]]*\]$/, "");

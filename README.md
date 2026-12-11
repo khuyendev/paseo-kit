@@ -111,8 +111,8 @@ it as a problem until then; `--no-reload` drops it.
 5. `harness-evolve` records lessons and updates the adapter, measured with `ph evolve-stats` (per agent version, per
    workflow with stop reasons and a suggested `--budget`, and the model's skill calls).
 
-The main session works under the kit block of `AGENTS.md` (report to the owner under Blocked on me / Changed /
-Found and mark what is unconfirmed; fix the product, not the fixture; clean up only what you created) and, when it
+The main session works under the kit block of `AGENTS.md` (fix the product, not the fixture; clean up only what you
+created; never hand-edit planning state) and, when it
 delegates, the `ai-orchestrator` skill: GSD skills for `.planning/` work, otherwise the execution modes, team patterns
 and workflow recipes of the harness skill, and each agent's evidence checked before its result is accepted.
 

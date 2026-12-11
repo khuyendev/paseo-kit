@@ -96,7 +96,7 @@ test("PHCL-04 doctor: a main provider without SendMessage gets no line about it;
   const { cfg } = loadConfigLenient(s.root);
   paseoConfig(s, GOOD_PROVIDERS(cfg.agent_provider_disallowed_tools));
   const r = await doctor(s);
-  has(r, /^ok agent provider circle-agent: 18 required rule\(s\) and the kit env present; 0 owner extra rule\(s\) preserved$/);
+  has(r, /^ok agent provider circle-agent: 17 required rule\(s\) and the kit env present; 0 owner extra rule\(s\) preserved$/);
   has(r, /^ok main provider circle: Agent, Workflow disallowed/);
   hasNot(r, /SendMessage/);
 });

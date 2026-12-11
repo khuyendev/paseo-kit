@@ -65,17 +65,11 @@ test("INST-28 kit help states verbs, requirements, ownership, --force limits, th
 test("HARN-14 the shipped AGENTS.md block carries only the unenforced always-loaded rules and stays small", () => {
   const block = fs.readFileSync(path.join(SHIP_DIR, "blocks", "AGENTS.md"), "utf8");
   for (const anchor of [
-    "**Blocked on me**",
-    "**Changed**",
-    "**Found**",
-    "A worker's final reply follows the format its prompt asks for",
-    "`[UNVERIFIED]` and say where you looked",
-    "When an agent stops without a reply, say so",
     "Fix the product, not the fixture",
     "Clean up only what you created",
     "never edit those by hand",
   ]) assert.ok(block.includes(anchor), anchor);
-  for (const gone of ["## File I/O", "Definition of Done", "## Agents and waiting", "Never hand-roll polling", "Pass paths, not content"]) assert.ok(!block.includes(gone), gone);
+  for (const gone of ["## Reporting", "Blocked on me", "[UNVERIFIED]", "## File I/O", "Definition of Done", "## Agents and waiting", "Never hand-roll polling", "Pass paths, not content"]) assert.ok(!block.includes(gone), gone);
   assert.ok(Buffer.byteLength(block) < 1500);
   assert.doesNotMatch(block, /PASEO-HARNESS-KIT/);
 });

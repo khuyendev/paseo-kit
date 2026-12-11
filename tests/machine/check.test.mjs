@@ -9,7 +9,7 @@ import { KIT_DIR, makeTempDir } from "../helpers/temp.mjs";
 import { machineContext } from "../../kit/machine/context.mjs";
 import { completeMachine, makeMachine, snapshot } from "./helpers.mjs";
 
-const WORKER_DENIES = ["Agent", "AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree", "ListAgents", "Monitor", "PushNotification", "ReportFindings", "ScheduleWakeup", "SendMessage", "WebSearch", "Workflow"];
+const WORKER_DENIES = ["Agent", "AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree", "ListAgents", "Monitor", "PushNotification", "ReportFindings", "ScheduleWakeup", "SendMessage", "Workflow"];
 
 function kitFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -82,7 +82,7 @@ test("MACH-03 check prints the lines in order and no backlog, mcp or machine.loc
     /^ok Claude Code 2\.1\.300; the harness-files mod needs >= 2\.1\.296$/,
     /^note the harness-files mod is activated per project: kit\.mjs install\|update <project> --enable-plugin, then verify with ph doctor$/,
     /^ok Paseo providers circle, circle-agent have every template model$/,
-    /^ok agent provider circle-agent: 18 required rule\(s\) and the kit env present; 0 owner extra rule\(s\) preserved$/,
+    /^ok agent provider circle-agent: 17 required rule\(s\) and the kit env present; 0 owner extra rule\(s\) preserved$/,
     /^ok main provider circle: Agent, Workflow disallowed \(orchestration goes through Paseo\)$/,
     /^note .*\.claude-circle[\\/]skills[\\/]kit-init: kit-init link missing \(kit\.mjs machine apply --link-user-skills\)$/,
   ];
@@ -100,12 +100,12 @@ test("MACH-03 a missing provider or model is a problem; an extra model id gives 
   assert.equal(r.code, 0, r.stdout);
   const notes = r.out.filter((l) => l.includes("old-x"));
   assert.deepEqual(notes, ["note Paseo provider circle has the model old-x, which the template no longer ships; left for the owner to remove in Paseo"]);
-  live.agents.providers.circle.models = live.agents.providers.circle.models.filter((x) => x.id !== "claude-haiku-4-5");
+  live.agents.providers.circle.models = live.agents.providers.circle.models.filter((x) => x.id !== "claude-haiku");
   delete live.agents.providers["circle-agent"];
   fs.writeFileSync(m.config, JSON.stringify(live), "utf8");
   const r2 = await m.run(["check"]);
   assert.equal(r2.code, 2);
-  assert.ok(r2.out.includes("problem Paseo provider circle lacks the models claude-haiku-4-5; run kit.mjs machine apply"), r2.stdout);
+  assert.ok(r2.out.includes("problem Paseo provider circle lacks the models claude-haiku; run kit.mjs machine apply"), r2.stdout);
   assert.ok(r2.out.some((l) => /^problem Paseo provider circle-agent is missing from .*config\.json; run kit\.mjs machine apply$/.test(l)), r2.stdout);
 });
 

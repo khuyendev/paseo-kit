@@ -70,7 +70,7 @@ test("MACH-08 existing models, fields, owner providers and metadataGeneration st
   const m = await completeMachine();
   const live = m.readConfig();
   const circle = live.agents.providers.circle;
-  circle.models = circle.models.filter((x) => x.id !== "claude-haiku-4-5");
+  circle.models = circle.models.filter((x) => x.id !== "claude-haiku");
   circle.models[0].label = "Owner label";
   circle.models.push({ id: "custom-model", label: "Custom" });
   circle.env.ANTHROPIC_AUTH_TOKEN = "owner-token";
@@ -79,12 +79,12 @@ test("MACH-08 existing models, fields, owner providers and metadataGeneration st
   writeLive(m, live);
   const r = await m.run(["apply", "--no-reload"]);
   assert.equal(r.code, 0, r.stdout);
-  assert.ok(r.out.includes("paseo: added to circle: claude-haiku-4-5"), r.stdout);
+  assert.ok(r.out.includes("paseo: added to circle: claude-haiku"), r.stdout);
   const after = m.readConfig();
   assert.deepEqual(after.agents.providers.owner, live.agents.providers.owner);
   assert.deepEqual(after.agents.metadataGeneration, live.agents.metadataGeneration);
   const want = structuredClone(circle);
-  want.models.push(template().providers.circle.models.find((x) => x.id === "claude-haiku-4-5"));
+  want.models.push(template().providers.circle.models.find((x) => x.id === "claude-haiku"));
   assert.deepEqual(after.agents.providers.circle, want);
 });
 
@@ -137,7 +137,7 @@ test("MACH-09 worker denies are added in order after owner rules, duplicates dro
   assert.ok(r.out.includes("paseo: circle-agent env sets ENABLE_TOOL_SEARCH=true"), r.stdout);
   const after = m.readConfig().agents.providers["circle-agent"];
   assert.deepEqual(after.disallowedTools.slice(0, 3), ["Bash(rm *)", "Agent", "SendMessage"]);
-  assert.equal(after.disallowedTools.length, 19);
+  assert.equal(after.disallowedTools.length, 18);
   assert.deepEqual([after.env.ENABLE_TOOL_SEARCH, after.env.OWNER], ["true", "1"]);
 });
 
