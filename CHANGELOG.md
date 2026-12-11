@@ -6,6 +6,14 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- The harness-files session lock (owner 2026-12-11: "Ok sửa lần lượt toàn bộ"; the CI workflow was left out of the push,
+  owner: the GitHub token has no `workflow` scope). The FTOL-15 flake was a real race: a waiter that judged the session lock stale moved it aside even when a live holder had just re-created
+  it, a third process then created a new lock, and two file operations held the session at once (two equal fix IDs);
+  Windows also failed the lock open with EPERM while a holder deleted it. The lock is now created whole (pid and token in a
+  temp file hard-linked to the lock name), a stale lock is removed only by one reaper at a time under `<lock>.reap` after
+  reading it again, a holder removes only its own token, and EPERM/EACCES/EBUSY wait like EEXIST. Checks:
+  tests/fb15/session-lock.test.mjs (12 processes x 15 locked increments from a dead holder's lock: fails 3/3 on the old
+  lock, passes 3/3 on the new), FTOL-15 48 runs at 16 in parallel without a failure (old: 3 of 32 failed), full suite.
 - Leaner kit skills (owner 2026-12-11: "giữ mục 4"; the playbook rule "load only relevant context"). Detail sections move
   verbatim into each skill's `references/`, loaded when a stop or result needs them; SKILL.md keeps a summary that names
   every answer verb: gsd-execute 35 KB -> 11 KB (`references/run-details.md`), ph 28 KB -> 22 KB (`references/reports.md`:

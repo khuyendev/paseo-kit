@@ -104,59 +104,105 @@ const alive = (pid) => {
   }
 };
 
-// A process killed inside locked() (Esc on the native Bash call, its timeout) never runs finally. A lock of a dead
-// pid, or left unwritten, is moved aside atomically and checked, so two waiters never both take it.
-function recoverLock(lock) {
-  const owner = lockOwner(lock);
-  if (owner === undefined) return true;
-  if (owner === null) {
-    try {
-      if (Date.now() - fs.statSync(lock).mtimeMs < PRIVATE.lockUnwrittenMs) return false;
-    } catch {
-      return true;
-    }
-  } else if (Number.isSafeInteger(owner) && owner > 0 && alive(owner)) return false;
-  const aside = `${lock}.${crypto.randomBytes(8).toString("hex")}.stale`;
+// Windows reports a file another process is deleting (delete pending) or has open as EPERM, EACCES or EBUSY: the lock
+// is still taken, so a waiter waits instead of failing the operation.
+const BUSY = new Set(["EPERM", "EACCES", "EBUSY"]);
+const busy = (e) => !POSIX && BUSY.has(e?.code);
+// A reaper that died inside recoverLock leaves its .reap file; after this long another waiter may reap.
+const REAP_STALE_MS = 5000;
+
+// The lock file is created whole: its content (pid and a random token) is written to a private temp file that is then
+// hard-linked to the lock name, which fails when the lock exists. No waiter ever sees an empty lock of this kit.
+// Returns the token, or null when the lock is held.
+function createLock(lock) {
+  const token = crypto.randomBytes(16).toString("hex");
+  const tmp = `${lock}.${token}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, token }), { mode: 0o600, flag: "wx" });
   try {
-    fs.renameSync(lock, aside);
+    fs.linkSync(tmp, lock);
+    return token;
   } catch (e) {
-    if (e.code === "ENOENT") return true;
+    if (e.code === "EEXIST" || busy(e)) return null;
     throw e;
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
-  if (lockOwner(aside) === owner) {
-    fs.rmSync(aside, { force: true });
-    return true;
+}
+
+// A process killed inside locked() (Esc on the native Bash call, its timeout) never runs finally. A lock of a dead pid,
+// or one left unwritten by an older kit, is removed by one reaper at a time: the reaper takes <lock>.reap, reads the lock
+// again and removes it only when it is still stale. Nobody else removes a lock but its live holder, so a lock that a
+// waiter re-created in the meantime is never taken away from it (the old rename-aside could, and two writers then held
+// the session: two equal fix IDs).
+function recoverLock(lock) {
+  const reap = `${lock}.reap`;
+  try {
+    fs.writeFileSync(reap, String(process.pid), { mode: 0o600, flag: "wx" });
+  } catch (e) {
+    if (e.code !== "EEXIST" && !busy(e)) throw e;
+    try {
+      if (e.code === "EEXIST" && Date.now() - fs.statSync(reap).mtimeMs > REAP_STALE_MS) fs.rmSync(reap, { force: true });
+    } catch (err) {
+      if (err.code !== "ENOENT" && !busy(err)) throw err;
+    }
+    return false;
   }
   try {
-    fs.linkSync(aside, lock); // a live owner replaced the stale lock in between: give its lock back
-  } catch (e) {
-    if (e.code !== "EEXIST") throw e;
+    let owner;
+    try {
+      owner = lockOwner(lock);
+    } catch (e) {
+      if (busy(e)) return false;
+      throw e;
+    }
+    if (owner === undefined) return true;
+    if (owner === null) {
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs < PRIVATE.lockUnwrittenMs) return false;
+      } catch (e) {
+        if (e.code === "ENOENT") return true;
+        if (busy(e)) return false;
+        throw e;
+      }
+    } else if (Number.isSafeInteger(owner) && owner > 0 && alive(owner)) return false;
+    try {
+      fs.rmSync(lock);
+    } catch (e) {
+      if (e.code === "ENOENT") return true;
+      if (busy(e)) return false;
+      throw e;
+    }
+    return true;
+  } finally {
+    fs.rmSync(reap, { force: true });
   }
-  fs.rmSync(aside, { force: true });
-  return false;
+}
+
+// The token of a lock file, undefined when it is gone or unreadable.
+function lockToken(lock) {
+  try {
+    return readJson(lock).token;
+  } catch {
+    return undefined;
+  }
 }
 
 export function locked(dir, fn, { lockWaitMs = PRIVATE.lockWaitMs, name = "session.lock" } = {}) {
   const lock = path.join(dir, name);
   const deadline = Date.now() + lockWaitMs;
-  let fd;
+  let token;
   for (;;) {
-    try {
-      fd = fs.openSync(lock, "wx", 0o600);
-      break;
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-      if (recoverLock(lock)) continue;
-      if (Date.now() >= deadline) throw new Error("private session state locked by another running file operation; retry later");
-      pause(20);
-    }
+    token = createLock(lock);
+    if (token) break;
+    if (recoverLock(lock)) continue;
+    if (Date.now() >= deadline) throw new Error("private session state locked by another running file operation; retry later");
+    pause(20);
   }
   try {
-    fs.writeSync(fd, JSON.stringify({ pid: process.pid }));
     return fn();
   } finally {
-    fs.closeSync(fd);
-    fs.rmSync(lock, { force: true });
+    // Only this holder's lock is removed (a lock a reaper judged stale and another waiter re-created is not ours).
+    if (lockToken(lock) === token) fs.rmSync(lock, { force: true });
   }
 }
 
