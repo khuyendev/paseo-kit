@@ -49,5 +49,6 @@ export async function resultJson(session, agent, prices = loadPrices(session.roo
     durationS: seconds(agent.createdAt, agent.updatedAt),
     lastTurnS: seconds(agent.lastUserMessageAt, agent.updatedAt),
     ...(await skillsUsed(session, agent.id)),
+    servedModel: typeof session.servedModels === "function" ? (await session.servedModels(agent.id))?.last ?? null : null,
   };
 }

@@ -6,6 +6,13 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- The served model version is recorded (owner 2026-12-11: "Ok sửa lần lượt toàn bộ"; with latest-version aliases a run no
+  longer said which version answered). Claude Code writes the gateway's answer model (`claude-opus-5-5` behind
+  `claude-opus[1m]`) on every assistant line of the agent's transcript; the new `paseo-client/served.mjs` reads it through
+  the agent's `persistence.sessionId`, its cwd and its provider's `CLAUDE_CONFIG_DIR`. Workflow calls journal
+  `servedModel` and are priced as that version when `.agents/model-prices.json` has it (else as the alias), the run
+  ledger counts `served` per group, and `ph result --json` adds `servedModel`. Best effort: no transcript, no field.
+  Prompts changed: ph SKILL.md (result row). Checks: tests/fb15/served-model.test.mjs (5 tests), PHCL-13, full suite.
 - Audit safety fixes (owner 2026-12-11: "Ok sửa lần lượt toàn bộ"). H-5: `ph archive --run`, `ph workflow stop` and the
   self-repair guard judge a run's runner by its pid AND its process start time (`runnerAlive`), so a pid Windows handed
   to a later process is never killed, never sent a stop and never locks the composition files. H-8: `ph workflow

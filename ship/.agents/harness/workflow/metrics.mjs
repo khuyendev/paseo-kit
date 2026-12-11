@@ -49,9 +49,11 @@ export function runRecord(runId, info, journal, result) {
     if (e.status !== "ok" && e.status !== "null") continue;
     const g = { agent: agentOf(e), roleHash: e.roleHash ? String(e.roleHash).slice(0, 12) : null, model: e.model ?? null, effort: e.effort ?? null };
     const key = JSON.stringify(g);
-    if (!groups.has(key)) groups.set(key, { ...g, calls: 0, ok: 0, nulls: 0, causes: {}, secs: [], input: 0, cachedInput: 0, output: 0, costUsd: 0, costKnown: true });
+    if (!groups.has(key)) groups.set(key, { ...g, calls: 0, ok: 0, nulls: 0, causes: {}, secs: [], input: 0, cachedInput: 0, output: 0, costUsd: 0, costKnown: true, served: {} });
     const s = groups.get(key);
     s.calls++;
+    // The versions the gateway served behind the model alias (audit 2026-12-11).
+    if (typeof e.servedModel === "string" && e.servedModel) s.served[e.servedModel] = (s.served[e.servedModel] ?? 0) + 1;
     if (e.status === "ok") s.ok++;
     else {
       s.nulls++;
@@ -73,7 +75,7 @@ export function runRecord(runId, info, journal, result) {
     ...(info?.status === "stopped" ? { stopReason: typeof info.stopReason === "string" ? info.stopReason : null } : {}),
     ...(info?.status === "failed" && typeof info.error === "string" ? { error: info.error.slice(0, ERROR_MAX_CHARS) } : {}),
     wallS: Number.isFinite(start) && Number.isFinite(stop) ? Math.round((stop - start) / 1000) : null, outcome,
-    groups: [...groups.values()].map(({ costKnown, costUsd, ...g }) => ({ ...g, costUsd: costKnown ? Math.round(costUsd * 10000) / 10000 : null })),
+    groups: [...groups.values()].map(({ costKnown, costUsd, served, ...g }) => ({ ...g, costUsd: costKnown ? Math.round(costUsd * 10000) / 10000 : null, ...(Object.keys(served).length ? { served } : {}) })),
   };
 }
 

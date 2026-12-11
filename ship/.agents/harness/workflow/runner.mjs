@@ -390,6 +390,16 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
     }
 
     async function settle() {
+      // The model the gateway served (an alias names no version): journaled with the call, and the list price is the
+      // served version's when the table has it (audit 2026-12-11).
+      if (outcome && agentId && typeof session.servedModels === "function") {
+        const served = await session.servedModels(agentId, t0);
+        if (served) {
+          outcome.servedModel = served.last;
+          const cost = outcome.usage ? runtime.listPriceCost(root, served.last, session.usage.perTurnOf(agentId).slice(base?.turns ?? 0)) : null;
+          if (cost !== null && cost !== undefined) outcome.usage.costUsd = cost;
+        }
+      }
       // Journal the reply before the one-shot agent is deleted or archived: neither can be read afterwards (INV-15).
       if (outcome) record?.(outcome);
       if (!agentId) {

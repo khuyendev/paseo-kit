@@ -383,6 +383,7 @@
     ".agents/harness/paseo-client/limits.mjs",
     ".agents/harness/paseo-client/locate.mjs",
     ".agents/harness/paseo-client/plugins.mjs",
+    ".agents/harness/paseo-client/served.mjs",
     ".agents/harness/paseo-client/usage.mjs",
     ".agents/harness/ph.mjs",
     ".agents/harness/platform.mjs",

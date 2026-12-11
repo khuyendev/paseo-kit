@@ -7,6 +7,7 @@ import { realClock } from "../lib/proc.mjs";
 import { assertPromptSize, clampThinking, promptBytes } from "./limits.mjs";
 import { daemonTarget, findCliDir, loadRealDaemon } from "./locate.mjs";
 import { filePluginState, pluginEnv, workerProviderEnv } from "./plugins.mjs";
+import { servedModelsOf } from "./served.mjs";
 import { UsageTracker } from "./usage.mjs";
 
 export { assertPromptSize, clampThinking, promptBytes, daemonTarget, findCliDir, filePluginState, pluginEnv, workerProviderEnv, UsageTracker };
@@ -239,6 +240,16 @@ export class Session {
   async fetchAgent(agentId) {
     const res = await this.client.fetchAgent({ agentId });
     return res?.agent ?? null;
+  }
+
+  // {last, counts} of the model ids the gateway served this agent since sinceMs (its Claude Code transcript, served.mjs):
+  // an alias such as claude-opus[1m] names no version, the served id does. null when unknown; never throws.
+  async servedModels(agentId, sinceMs = null) {
+    try {
+      return servedModelsOf(await this.fetchAgent(agentId), { env: this.env, sinceMs });
+    } catch {
+      return null;
+    }
   }
 
   async listAgents(parentId = this.caller) {

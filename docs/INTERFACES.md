@@ -346,6 +346,7 @@ const session = await connect({ env, root, cfg, clock });   // or ctx.paseo() in
 | `turnsOf(agentId)` | turns tracked so far (baseline before sending; PCLI-11). |
 | `replyText(agentId, lastMessage = null)` | the final reply text (structured response resolved by the CLI helper). |
 | `fetchAgent(agentId)` | snapshot or null (not found). |
+| `servedModels(agentId, sinceMs = null)` | `{last, counts}` of the model ids the gateway served the agent (assistant `message.model` lines of its Claude Code transcript `<CLAUDE_CONFIG_DIR of its provider>/projects/<cwd slug>/<persistence.sessionId>.jsonl`, `paseo-client/served.mjs`) stamped at or after `sinceMs`; null when unknown, never throws. The runner journals `servedModel` with each call and prices the call as that id when the price table has it; `ph result --json` adds `servedModel`; ledger groups add `served` counts. |
 | `findAgents(labels = {})` | live agents of the whole daemon carrying every given label (PHCL-32 worktree ownership). Exhausts cursor pagination; rejects missing entries, missing/repeated cursors, failed pages and >1000 pages rather than returning partial ownership evidence. `listAgents` uses the same listing. |
 | `setLabels(agentId, labels)` | add or replace labels (`updateAgent`; FLOW-48 moves an adopted session agent's `harness.run`). |
 | `listAgents(parentId = caller)` | live (non-archived) agents whose `paseo.parent-agent-id` label equals `parentId`. |
