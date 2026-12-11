@@ -17,9 +17,9 @@ test("G053 another phase's requirement and formatting of REQUIREMENTS.md leave t
   assert.equal(await check(p, "research"), 1, "a requirement of this phase");
 });
 
-test("G053 the generated dependency block of the ROADMAP section leaves the research, inputs, freeze, checked and handoff revisions", async () => {
+test("G053 the generated dependency block of the ROADMAP section leaves the research, plans, checked and handoff revisions", async () => {
   const p = project({ files: { [`${P1}/01-01-PLAN.md`]: plan() } });
-  const keys = ["research", "inputs", "freeze", "checked", "handoff"];
+  const keys = ["research", "plans", "checked", "handoff"];
   for (const key of keys) await gsd(p, ["revisions", "record", "1", key]);
   assert.equal((await gsd(p, ["roadmap", "annotate-dependencies", "1"])).json.changed, true);
   assert.deepEqual(await Promise.all(keys.map((key) => check(p, key))), keys.map(() => 0));
@@ -27,14 +27,14 @@ test("G053 the generated dependency block of the ROADMAP section leaves the rese
   assert.equal(await check(p, "research"), 1, "a goal of this phase");
 });
 
-test("G053 the research attempt record and the report's attempt key leave the inputs revision; a changed finding does not", async () => {
+test("G053 the research attempt record and the report's attempt key leave the plans revision; a changed finding does not", async () => {
   const p = project({ files: { [`${P1}/01-RESEARCH.md`]: report("key-a"), [`${P1}/research-attempt.json`]: `{"at":"t1"}\n` } });
-  await gsd(p, ["revisions", "record", "1", "inputs"]);
+  await gsd(p, ["revisions", "record", "1", "plans"]);
   p.write(`${P1}/research-attempt.json`, `{"at":"t2"}\n`);
   p.write(`${P1}/01-RESEARCH.md`, report("key-b"));
-  assert.equal(await check(p, "inputs"), 0, "attempt record and attempt key");
+  assert.equal(await check(p, "plans"), 0, "attempt record and attempt key");
   p.write(`${P1}/01-RESEARCH.md`, report("key-b", "Findings changed."));
-  assert.equal(await check(p, "inputs"), 1, "a changed finding");
+  assert.equal(await check(p, "plans"), 1, "a changed finding");
 });
 
 test("G053 PROJECT.md and adapter instruction edits still change research (owner decision, feedback 3)", async () => {

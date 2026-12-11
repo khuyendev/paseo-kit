@@ -33,21 +33,3 @@ test("F37 without tracer_extra_files the checker run context has no tracer line"
   assert.ok(checker, "checker-1 ran");
   assert.doesNotMatch(checker.prompt, /Tracer files per plan/);
 });
-
-test("F37 a REVISION_CONFLICT on one plan still runs the phase-level revision before the loop stops", async () => {
-  const w = makeWorld();
-  let checks = 0;
-  const overrides = {
-    "checker-": () => (checks++ === 0 ? { issues: [
-      { plan: "01-01", severity: "blocker", required_property: "p", description: "x" },
-      { plan: null, severity: "blocker", required_property: "q", description: "phase-gap-37" },
-    ] } : { issues: [] }),
-    "revise-01-01": () => ({ marker: "REVISION_CONFLICT", conflict: { issue: "x", decision: "D-01" } }),
-  };
-  const r = await plan(w, overrides);
-  assert.deepEqual([r.result.status, r.result.marker], ["needs-owner", "REVISION_CONFLICT"]);
-  const phaseRevision = r.calls.find((c) => c.opts.label === "revise-phase-1");
-  assert.ok(phaseRevision, "revise-phase-1 ran before the stop");
-  assert.match(phaseRevision.prompt, /phase-gap-37/);
-  assert.equal(checks, 1, "the loop stopped without a second checker pass");
-});

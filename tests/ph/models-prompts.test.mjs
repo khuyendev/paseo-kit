@@ -38,13 +38,13 @@ test("PHCL-21 an unconfigured tier fails with the named diagnostic (CONF-11)", (
 });
 
 test("PHCL-22 model and effort resolve independently: per-run > role entry > definition > default_tier", () => {
-  const cfg = cfgWith({ gsd: { roles: { outline: { model: "pro" }, planner: { model: "standard", effort: "high" }, custom: { effort: "max" } } } });
+  const cfg = cfgWith({ gsd: { roles: { roadmapper: { model: "pro" }, planner: { model: "standard", effort: "high" }, custom: { effort: "max" } } } });
   const def = { model: "frontier" };
   const pick = (args) => {
     const s = selectModel({ cfg, ...args });
     return `${s.model}@${s.thinking}`;
   };
-  assert.equal(pick({ role: "outline", definition: def }), "pro-model[1m]@high");
+  assert.equal(pick({ role: "roadmapper", definition: def }), "pro-model[1m]@high");
   assert.equal(pick({ role: "planner", definition: def }), "std-model[1m]@high");
   assert.equal(pick({ role: "checker", definition: def }), "front-model[1m]@high");
   assert.equal(pick({ role: "checker" }), "std-model[1m]@low");

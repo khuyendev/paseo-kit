@@ -193,7 +193,7 @@ export function phaseInsert(g, after, name, { goal } = {}) {
   });
 }
 
-const STARTED_ARTIFACTS = ["plan", "summary", "verification", "uat", "outline"];
+const STARTED_ARTIFACTS = ["plan", "summary", "verification", "uat"];
 const PLACEHOLDERS = new Set([".keep", ".gitkeep"]);
 
 // Anything but a placeholder is owner work (CONTEXT, RESEARCH, checkpoints, attempts, notes): never deleted (GSDC-15).

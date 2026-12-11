@@ -11,7 +11,7 @@ const slash = (p) => String(p ?? "").trim().replace(/\\/g, "/").replace(/^\.\//,
 export const AFTER_CODE = /\b(?:when\s+\S+\s+exists?|once\s+.{1,60}?\s+exists?|after\s+(?:the\s+|this\s+|its\s+)?(?:plan'?s?\s+)?(?:own\s+)?(?:code|implementation|executor|tasks?(?:\s+\d+)?)\b|with\s+the\s+tracer\s+segment)/i;
 const WAVE_REF = /\b(before|after|in|during)\s+(?:plan\s+)?wave\s+(\d+)\b/gi;
 
-// The file a <shared_changes> line changes (planning.mjs sharedLinePath, the same rule as outline.mjs sharedChangePaths).
+// The file a <shared_changes> line changes (planning.mjs sharedLinePath, the same rule as handoff.mjs sharedChangePaths).
 const leadingPath = (line) => sharedLinePath(line);
 
 /** The lines of a <shared_changes> text that change `path` (their leading `path:`), trimmed. */

@@ -1,21 +1,19 @@
-// Kit feedback #62: a kit update and ph doctor run the gsd workflows' own argument checks on the merged config, so an
-// overlay value the kit refuses (a skeleton lane lens that G029 no longer accepts) is reported before the first run.
-// kit.mjs update also lists the overlay keys the CHANGELOG names in entries newer than the installed version.
+// Kit feedback #62 and the retired planning keys (owner 2026-12-11: gsd-plan follows upstream plan-phase): an overlay that still
+// sets a key the kit removed loads, the value has no effect, and ph doctor and kit.mjs update name it. kit.mjs update also lists
+// the overlay keys the CHANGELOG names in entries newer than the installed version.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { loadConfig, loadConfigLenient } from "../../ship/.agents/harness/config.mjs";
-import { SKELETON_KIT_LENSES, workflowArgProblems } from "../../ship/.agents/harness/gsd/workflow-args.mjs";
+import { RETIRED_KEYS, loadConfig, loadConfigLenient, retiredOverlayKeys } from "../../ship/.agents/harness/config.mjs";
 import { connect } from "../../ship/.agents/harness/paseo-client/index.mjs";
 import { runDoctor } from "../../ship/.agents/harness/runtime/doctor.mjs";
 import { changedOverlayKeys } from "../../kit/install/overlay.mjs";
-import { makeTempProject, SHIP_DIR } from "../helpers/temp.mjs";
+import { makeTempProject } from "../helpers/temp.mjs";
 import { makeKit, makeProject, runKit } from "../install/helpers.mjs";
 import { setup } from "../ph/setup.mjs";
 
-const G029_OVERLAY = { gsd: { skeleton_lanes: [{ lens: "correctness" }, { lens: "source-grounding" }] } };
-const REFUSAL = (i, lens) => `gsd.skeleton_lanes[${i}].lens: '${lens}' is neither a skeleton kit lens (fidelity, integration) nor an adapter.review_lenses entry of stage skeleton; gsd-plan stops before its first agent`;
+const RETIRED_OVERLAY = { gsd: { skeleton_lanes: [{ lens: "fidelity" }], wiring: "auto", plan_flow: "streams", roles: { outline: { model: "pro" }, planner: { effort: "high" } } }, adapter: { agents: { architect: "arch" }, review_lenses: [{ name: "sk", text: "t", stage: "skeleton" }, { name: "pr", text: "t", stage: "plan_review" }] } };
 const PLENTY = () => 64 * 2 ** 30;
 
 async function doctor(s) {
@@ -30,77 +28,56 @@ async function doctor(s) {
   return { code, out };
 }
 
-test("F62 a skeleton lane naming a code-stage lens (G029) is refused with the gsd-plan reason", () => {
-  const cfg = loadConfig(makeTempProject({ overlay: G029_OVERLAY }).root);
-  assert.deepEqual(workflowArgProblems(cfg), [REFUSAL(0, "correctness"), REFUSAL(1, "source-grounding")]);
+test("retired planning keys: an overlay that sets them loads, without them, and the rest of the overlay applies", () => {
+  const root = makeTempProject({ overlay: RETIRED_OVERLAY }).root;
+  const cfg = loadConfig(root);
+  for (const k of ["skeleton_lanes", "wiring", "plan_flow", "max_skeleton_passes", "checker_reallocate", "checker_recheck"]) assert.equal(Object.hasOwn(cfg.gsd, k), false, k);
+  assert.equal(cfg.gsd.roles.outline, undefined);
+  assert.equal(cfg.gsd.roles.planner.effort, "high");
+  assert.equal(cfg.adapter.agents.architect, undefined);
+  assert.deepEqual(cfg.adapter.review_lenses.map((l) => l.name), ["pr"]);
+  assert.deepEqual(retiredOverlayKeys(root), ["gsd.skeleton_lanes", "gsd.wiring", "gsd.plan_flow", "gsd.roles.outline", "adapter.agents.architect", "adapter.review_lenses[stage skeleton]"]);
+  assert.ok(RETIRED_KEYS.every((k) => /^(gsd|adapter)\./.test(k)));
+  assert.deepEqual(retiredOverlayKeys(makeTempProject({ overlay: {} }).root), []);
 });
 
-test("F62 the shipped skeleton lanes (fidelity, integration) pass the workflow check", () => {
-  assert.deepEqual(workflowArgProblems(loadConfig(makeTempProject({ overlay: {} }).root)), []);
-});
-
-test("F62 an adapter review lens of stage skeleton resolves a lane; a code-stage lens of the same name does not", () => {
-  const lens = { name: "layout-skeleton", text: "Check the layout skeleton.", stage: "skeleton" };
-  const ok = loadConfig(makeTempProject({ overlay: { adapter: { review_lenses: [lens] }, gsd: { skeleton_lanes: [{ lens: "layout-skeleton" }] } } }).root);
-  assert.deepEqual(workflowArgProblems(ok), []);
-  const code = { ...lens, stage: "code" };
-  const bad = loadConfig(makeTempProject({ overlay: { adapter: { review_lenses: [code] }, gsd: { skeleton_lanes: [{ lens: "layout-skeleton" }] } } }).root);
-  assert.deepEqual(workflowArgProblems(bad), [REFUSAL(0, "layout-skeleton")]);
-});
-
-test("F62 the kit's skeleton kit lenses are the ones gsd-plan.js accepts (same list in the workflow and the check)", () => {
-  const src = fs.readFileSync(path.join(SHIP_DIR, ".agents", "workflows", "gsd-plan.js"), "utf8");
-  const listed = /const KIT_LENSES = \[([^\]]*)\];/.exec(src)?.[1];
-  assert.ok(listed, "gsd-plan.js declares KIT_LENSES");
-  assert.deepEqual(JSON.parse(`[${listed}]`), [...SKELETON_KIT_LENSES]);
-});
-
-test("F62 ph doctor reports each refused skeleton lane lens as a problem and exits 2", async () => {
-  const s = setup({ overlay: G029_OVERLAY });
+test("retired planning keys: ph doctor warns about each one and the exit code is unaffected", async () => {
+  const s = setup({ overlay: RETIRED_OVERLAY });
   const r = await doctor(s);
-  assert.equal(r.code, 2);
-  assert.ok(r.out.includes(`problem ${REFUSAL(0, "correctness")}`), r.out.join("\n"));
-  assert.ok(r.out.includes(`problem ${REFUSAL(1, "source-grounding")}`), r.out.join("\n"));
+  for (const k of ["gsd.skeleton_lanes", "gsd.wiring", "adapter.agents.architect"]) assert.ok(r.out.some((l) => l.startsWith(`warning overlay key ${k} in .agents/harness.config.json is retired`)), r.out.join("\n"));
+  const clean = await doctor(setup());
+  assert.equal(clean.out.some((l) => /is retired/.test(l)), false);
+  assert.equal(r.code, clean.code);
 });
 
-test("F62 ph doctor on the shipped lanes says the workflow arguments resolve", async () => {
-  const s = setup();
-  const r = await doctor(s);
-  assert.ok(r.out.includes("ok workflow arguments: every skeleton lane lens resolves"), r.out.join("\n"));
-  assert.equal(r.out.some((l) => l.startsWith("problem gsd.skeleton_lanes")), false);
-});
-
-test("F62 kit update reports the refused lanes as problems and exits 2; fixed lanes exit 0", async () => {
+test("retired planning keys: kit update names them as warnings and exits 0", async () => {
   const kit = makeKit();
-  const p = makeProject({ ".agents/harness.config.json": `${JSON.stringify(G029_OVERLAY)}\n` });
+  const p = makeProject({ ".agents/harness.config.json": `${JSON.stringify({ gsd: { skeleton_lanes: [{ lens: "fidelity" }] } })}\n` });
   await runKit(["install", p.root], { kit });
-  const refused = await runKit(["update", p.root], { kit });
-  assert.equal(refused.code, 2);
-  assert.ok(refused.out.includes(`problem ${REFUSAL(0, "correctness")}`), refused.out.join("\n"));
-  p.write(".agents/harness.config.json", `${JSON.stringify({ gsd: { skeleton_lanes: [{ lens: "fidelity" }] } })}\n`);
-  const fixed = await runKit(["update", p.root], { kit });
-  assert.equal(fixed.code, 0, fixed.out.join("\n"));
-  assert.equal(fixed.out.some((l) => l.startsWith("problem")), false);
+  const u = await runKit(["update", p.root], { kit });
+  assert.equal(u.code, 0, u.out.join("\n"));
+  assert.ok(u.out.some((l) => l.startsWith("warning overlay key gsd.skeleton_lanes: retired by the kit")), u.out.join("\n"));
+  assert.equal(u.out.some((l) => l.startsWith("problem")), false);
 });
 
 test("F62 changedOverlayKeys lists overlay keys named in sections newer than the installed version", () => {
   const changelog = [
-    "# Changelog", "", "## [Unreleased]", "", "- Lanes: `gsd.skeleton_lanes` now take skeleton lenses only.", "",
+    "# Changelog", "", "## [Unreleased]", "", "- Review: `gsd.plan_review` now runs the source-grounding lens.", "",
     "## [0.0.1] - 2026-10-20", "", "- Roles: `gsd.roles.fixer.effort` is set here.", "",
   ].join("\n");
-  const overlay = { gsd: { skeleton_lanes: [{ lens: "fidelity" }], roles: { fixer: { model: "pro" } } } };
-  assert.deepEqual(changedOverlayKeys(changelog, "0.0.1", overlay), [{ key: "gsd.skeleton_lanes", sections: ["Unreleased"] }]);
-  assert.deepEqual(changedOverlayKeys(changelog, "0.0.0", overlay), [{ key: "gsd.skeleton_lanes", sections: ["Unreleased"] }]);
+  const overlay = { gsd: { plan_review: true, roles: { fixer: { model: "pro" } } } };
+  assert.deepEqual(changedOverlayKeys(changelog, "0.0.1", overlay), [{ key: "gsd.plan_review", sections: ["Unreleased"] }]);
+  assert.deepEqual(changedOverlayKeys(changelog, "0.0.0", overlay), [{ key: "gsd.plan_review", sections: ["Unreleased"] }]);
   assert.deepEqual(changedOverlayKeys(changelog, "0.0.1", {}), []);
 });
 
 test("F62 kit update names the overlay keys the kit CHANGELOG changed since the installed version", async () => {
   const kit = makeKit({ version: "0.0.1" });
-  fs.writeFileSync(path.join(kit.dir, "CHANGELOG.md"), "## [Unreleased]\n\n- `gsd.skeleton_lanes` takes skeleton lenses.\n\n## [0.0.1] - 2026-10-20\n\n- `gsd.roles` set.\n");
-  const p = makeProject({ ".agents/harness.config.json": `${JSON.stringify({ gsd: { skeleton_lanes: [{ lens: "fidelity" }], roles: {} } })}\n` });
+  fs.writeFileSync(path.join(kit.dir, "CHANGELOG.md"), "## [Unreleased]\n\n- `gsd.plan_review` runs the source-grounding lens.\n\n## [0.0.1] - 2026-10-20\n\n- `gsd.roles` set.\n");
+  const p = makeProject({ ".agents/harness.config.json": `${JSON.stringify({ gsd: { plan_review: true, roles: {} } })}\n` });
   await runKit(["install", p.root], { kit });
   const u = await runKit(["update", p.root], { kit });
   const notes = u.out.filter((l) => l.startsWith("warning overlay key"));
   assert.equal(notes.length, 1, u.out.join("\n"));
-  assert.match(notes[0], /^warning overlay key gsd\.skeleton_lanes: the CHANGELOG names it in \[Unreleased\] \(since 0\.0\.1\)/);
+  assert.match(notes[0], /^warning overlay key gsd\.plan_review: the CHANGELOG names it in \[Unreleased\] \(since 0\.0\.1\)/);
 });

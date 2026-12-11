@@ -1,6 +1,6 @@
-// F02 (kit-feedback 2, owner-approved): gsd-plan holds only its phase's lease, so planning phase N+1 can run while phase N
-// executes. Execute holds the phase lease and the code-root writer lease for its run; another plan of the same phase, a
-// second execute, and a debug or quick run exclude it. The short writer steps (ph gsd commit) wait on the git writer lock.
+// F02 (kit-feedback 2, owner-approved): gsd-plan takes no lease (upstream plan-phase has none; owner 2026-12-11), so planning
+// phase N+1 can run while phase N executes. Execute holds the phase lease and the code-root writer lease for its run; a second
+// execute, and a debug or quick run exclude it. The short writer steps (ph gsd commit) wait on the git writer lock.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -33,7 +33,7 @@ function planPhaseTwo(w, runId) {
     "find-phase": () => ({ found: true, status: "NOT_STARTED", directory: NEXT }),
     "research status": () => ({ code: 0, json: { status: "complete" } }),
   });
-  return runScript("gsd-plan", { root: w.root, gsd: gsdTwo, args: { phaseDir: NEXT }, runId, agent: (p, o) => (o.label === "outline" ? NULL("stop after the first outline call") : null) });
+  return runScript("gsd-plan", { root: w.root, gsd: gsdTwo, args: { phaseDir: NEXT }, runId, agent: (p, o) => (o.label === "planner" ? NULL("stop after the first planner call") : null) });
 }
 
 test("F02 gsd-plan of a phase is not refused by a debug run holding the code root, and releases its phase lease", async () => {
@@ -61,27 +61,17 @@ test("F02 planning phase 2 runs while execute of phase 1 holds its phase lease a
   assert.deepEqual(during, [["gsd-execute", "gsd-execute"]]);
   assert.equal(r.result.status, "executed", JSON.stringify(r.result));
   assert.notEqual(planned.result.status, "refused", JSON.stringify(planned.result));
-  assert.ok(planned.calls.some((c) => c.opts.label === "outline"), "the plan of phase 2 reached its planner while execute ran");
+  assert.ok(planned.calls.some((c) => c.opts.label === "planner"), "the plan of phase 2 reached its planner while execute ran");
   assert.deepEqual(["phase-01", "debug", "phase-02"].map((n) => lockCheck(w.root, n).held), [false, false, false]);
 });
 
-test("F02 a second plan of a phase is refused while the first holds the phase lease, and the refusal names its holder", async () => {
-  const w = makeWorld();
-  const held = lock(w.root, "phase-01", "wf_plan_A", process.pid, "gsd-plan");
-  try {
-    const r = await plan(w, "wf_plan_B");
-    assert.deepEqual([r.result.status, r.calls.length], ["refused", 0]);
-    assert.equal(r.result.reason, "a gsd-plan run holds phase 01 (wf_plan_A); plan after it ends");
-  } finally { unlock(w.root, "phase-01", held.token); }
-});
-
-test("F02 a plan of a phase is refused while execute of that phase holds the phase lease, and the refusal names the execute run", async () => {
+test("F02 gsd-plan takes no phase lease: it plans while another run holds the phase lease, and leaves that lease alone", async () => {
   const w = makeWorld();
   const held = lock(w.root, "phase-01", "wf_exec_A", process.pid, "gsd-execute");
   try {
     const r = await plan(w, "wf_plan_B");
-    assert.deepEqual([r.result.status, r.calls.length], ["refused", 0]);
-    assert.equal(r.result.reason, "a gsd-execute run holds phase 01 (wf_exec_A); plan after it ends");
+    assert.equal(r.result.status, "planned", JSON.stringify(r.result));
+    assert.equal(lockCheck(w.root, "phase-01").holder, "wf_exec_A");
   } finally { unlock(w.root, "phase-01", held.token); }
 });
 

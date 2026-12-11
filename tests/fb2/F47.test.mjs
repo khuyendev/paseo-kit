@@ -1,6 +1,5 @@
-// Kit feedback #47 (F47): the plan-review editor records each plan it edited, once that plan passes verify plan-structure,
-// as the checker's revision loop does; a sibling that fails the structure check does not drop the recorded edits, and a
-// plan the editor did not touch is not recorded.
+// Kit feedback #47 (F47): the plan-review editor's edits are recorded (the plans key gsd-plan checks), once every plan passes
+// verify plan-structure, as the checker's revision loop records its revisions; an edit that leaves a plan failing records nothing.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runScript } from "../gsd-flows/host.mjs";
@@ -30,21 +29,23 @@ function reviewer(w, edits) {
   };
 }
 
-test("F47 an edited plan is recorded after the review, an untouched plan is not", async () => {
+test("F47 an edited plan is recorded after the review; a review that edits nothing records nothing", async () => {
   const w = world();
   const r = await review(w, reviewer(w, ["01-01"]));
   assert.equal(r.result.status, "converged", JSON.stringify(r.result));
-  assert.equal(w.recorded.has("plan:01-01"), true);
-  assert.equal(w.recorded.has("plan:01-02"), false);
+  assert.equal(w.recorded.has("plans"), true);
+  const clean = world();
+  const c = await review(clean, (p, o) => (o.label.startsWith("find-") ? { issues: [] } : null));
+  assert.equal(c.result.status, "converged", JSON.stringify(c.result));
+  assert.equal(clean.recorded.has("plans"), false);
 });
 
-test("F47 an edited plan that passes plan-structure is recorded when a sibling fails it after the edit", async () => {
+test("F47 an edit that leaves a plan failing plan-structure records nothing and hands nothing off", async () => {
   const w = world();
   w.structureErrors = { [planPath("01-02")]: [["Task 1 missing <action>"], ["Task 1 missing <action>"]] };
   const r = await review(w, reviewer(w, PLANS));
   assert.equal(r.result.status, "failed", JSON.stringify(r.result));
   assert.match(r.result.reason, /plan 01-02 fails verify plan-structure after the edit/);
-  assert.equal(w.recorded.has("plan:01-01"), true);
-  assert.equal(w.recorded.has("plan:01-02"), false);
+  assert.equal(w.recorded.has("plans"), false);
   assert.equal(w.events.filter((e) => e.startsWith("handoff")).length, 0);
 });

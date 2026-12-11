@@ -6,6 +6,39 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- gsd-plan follows upstream GSD plan-phase; the kit's own planning mechanics are removed (owner 2026-12-11: "bỏ các cơ
+  chế lập plan riêng của kit so với upstream luôn"; standing policy: kit flows follow gsd-core, kit-only locks and
+  replans are defects). The run is now upstream's spine at the vendored pin: preconditions, research decision (5.1:
+  an approved report is used; `gsd.research: false` skips research without asking), validation strategy (5.5), ONE
+  `gsd-planner` session that writes every `<NN>-<MM>-PLAN.md` of the phase (8; chunked mode is not ported), a fresh
+  read-only plan checker per check with the three probes counted (10), the revision loop of the same planner session
+  (12: BLOCKER and WARNING count, INFO is advisory, at most `maxCheckIterations` checks, a count that does not fall
+  stalls, REVISION_CONFLICT stops for `ph gsd decide`), requirements and decision coverage (13, 13a), STATE (13b), the
+  ROADMAP wave annotation (13c) and the handoff gsd-execute reads. Plans on disk follow upstream 6: plans the flow
+  recorded are kept, otherwise the run stops at `Plan` and the owner picks `existing: "revise"` (add or revise),
+  `existing: "keep"` or `replan: true`. Gap mode is upstream `--gaps`: gap plans may depend on each other and span
+  waves, and there is no cap of one gap wave (gsd-plan's gap attempt record and gsd-execute's gap-wave cap are gone).
+  Removed: the outline stage (`PLAN-OUTLINE.md`, its manifest, `ph gsd outline.parse|outline.check`, `owns.add`,
+  `owns.handover`, inherited-test checks, `ph gsd decide --outline`; `decide` needs no scope and `--plans` only names
+  the plans a decision concerns), per-plan planners and their waves, the staged/streams `plan_flow`, cross-plan
+  replans (`plan_changes`, `replanPlans`, re-plan marks and drain), reallocation and the incremental recheck, the
+  per-plan threat-id ranges (upstream's phase-wide threat-ID rule stays in the planner prompt), the skeleton review
+  (`gsd-skeleton-reviewer`, the fidelity and integration lenses, review lenses of stage `skeleton`), the wiring stage
+  (architect), the blocking map-drift stop in gsd-plan (5.65 advice only; gsd-research keeps its stop), gsd-plan's
+  phase lease, `plan-progress.json` and its flow verbs (`plan-run`, `plan-mark`, `plan-end`, `plan-outline`,
+  `plan-checker`, `plan-realloc`, `plan-recheck`, `plan-replan*`, `plan-changes`, `plan-state`, `plan-skeleton`,
+  `plan-linked`, `plan-realloc-diff`, `plan-replan-keep`, `plan-streams-end`, `plan-checker-reply`,
+  `plan-dependents`) and the F40 rule that a forceProceed run cannot accept plans it wrote. New flow verbs `plan-round`
+  and `plan-force`. Revisions keys are `research`, `plans`, `checked`, `handoff` (`inputs`, `freeze`, `skeleton`,
+  `plan:<id>`, `checkedbody` are gone). Retired config keys (an overlay that still sets one loads, the value has no
+  effect, `ph doctor` and `kit.mjs update` warn): `gsd.skeleton_lanes`, `gsd.max_skeleton_passes`, `gsd.wiring`,
+  `gsd.plan_flow`, `gsd.checker_reallocate`, `gsd.checker_recheck`, the roles `outline`, `skeleton_lane`, `architect`.
+  The Plan review stop no longer tells the owner to edit CONTEXT. Prompts changed: workflow prompt templates
+  plan-context, plan-write, plan-gaps, plan-revise, plan-revision, plan-checker, plan-fix, plan-return, plan-specless;
+  removed plan-architect, plan-outline, plan-outline-fix, plan-realloc, plan-skeleton-lane, plan-skeleton-resolve,
+  plan-write-wiring, plan-depcheck, plan-join-resolve, lenses/fidelity, lenses/integration, agent gsd-skeleton-reviewer;
+  gsd-planner overlay and generated role description; skills gsd-plan, gsd-execute, gsd-verify, ph and harness
+  references/kit-adapter; the gsd-verify verifier read line (no WIRING). Checked: full suite, `ph gsd upstream.check` 0 problems, release check ok.
 - Providers, prices, WebSearch and the AGENTS.md block (owner 2026-12-11: "providers thì sửa đi, bảng giá thì do là nó
   là model lastest nên cứ lấy giá model lastest version"; "bật lại websearch"; reporting block: "Bỏ phần Reporting").
   `paseo/providers.json` ships only the gateway's latest-version aliases (`claude-opus[1m]`, `claude-sonnet[1m]`,

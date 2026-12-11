@@ -1,30 +1,18 @@
 <!--
-GSDF-24: the planner of one plan (session planner:<id>), on the frozen outline. Contract: `ph gsd verify plan-structure` checks
-the plan; the reply is PLANNER_SCHEMA. Variables: context, specless, plan, id, manifest, entry (JSON), owns (JSON), wave, sameWave
-(`<plan> <owns entry>` of the other plans of the wave, joined by `; `, or none), wiring,
-carried (`- ` lines of the open skeleton warnings of this plan, or empty), policy,
+Upstream plan-phase step 8: the one planner of the phase (session planner) writes every PLAN file of the phase. Contract:
+`ph gsd verify plan-structure` checks each plan; the reply is PLANNER_SCHEMA. Variables: context, specless, phase, phaseDir, nn,
+first (the first plan number), existing (the plans on disk to revise and add to, or empty for a fresh phase), policy,
 returnNote, digest.
 -->
 {{context}}
 
 {{specless}}
 
-Write {{plan}} for plan {{id}} only.
+Plan phase {{phase}}: write every PLAN file the phase needs as {{phaseDir}}/{{nn}}-<MM>-PLAN.md, numbered from {{nn}}-{{first}}, with frontmatter wave, depends_on, owns, files_modified, requirements, autonomous and must_haves. Assign waves for parallel execution: plans of one wave never share an owned path.
 
-Manifest entry ({{manifest}}): {{entry}}
+The phase already has these plans: {{existing}}. Keep them and revise them in place for the current inputs (CONTEXT, the owner's decisions, the research); add a plan only where the inputs need work no plan covers, numbered after the highest existing plan.
 
-owns from the outline (put them in the plan frontmatter and add every path your tasks change that they lack): {{owns}}
-
-Owned by other plans of wave {{wave}} (never in this plan's owns; a change one of them needs goes to its plan in plan_changes, same wave only): {{sameWave}}
-
-A path an earlier wave's plan owns is changed in this plan: add it to owns. A path a later wave's plan owns is a plan_changes note for that plan, not a re-plan.
-
-{{wiring}}
-
-Open skeleton warnings for this plan:
-{{carried}}
-
-Threat ids in this plan use only {{threatRange}} (for example {{threatExample}}). Any other T-<phase>-<number> id belongs to another plan.
+Each plan's `owns` is its own write set: every path its tasks change. Threat ids `T-{{phase}}-NN` are unique within the phase: number new threat registers after the highest one already in use.
 
 {{policy}}
 

@@ -66,7 +66,7 @@ test("P72 the item-72 case: every open issue fixed and one new issue in the edit
   // The fresh finder ran once per plan and lens; later passes read only the edited plans.
   assert.deepEqual(labels(r).filter((l) => l.startsWith("find-")), ["find-01-01-source-grounding", "find-01-02-source-grounding", "find-01-01-source-grounding-c2", "find-01-02-source-grounding-c3"]);
   assert.deepEqual(labels(r).filter((l) => l.startsWith("resolve-")), ["resolve-01-01-1", "resolve-01-02-2"]);
-  assert.equal(w.recorded.has("plan:01-01") && w.recorded.has("plan:01-02"), true);
+  assert.equal(w.recorded.has("plans"), true);
 });
 
 test("P72 the bounded finder gets only the lines the edit changed, with their numbers, and the issues already known", async () => {

@@ -140,27 +140,6 @@ test("K13 W13 the gate ignores a HEAD move that touches none of its inputs and s
   assert.match(stable.excerpt, /src\/a\.js/);
 });
 
-test("K13 W14 a gap wave halted before its gate is continued by a new run; one that reached the gate is capped", async () => {
-  const g = makeExecWorld({ waves: [[task("01-01"), task("01-02")]], prefix: "gap-", meta: { "01-01": { gap: true }, "01-02": { gap: true } } });
-  g.attempts.gap = { key: "k", runId: "wf_plan", inputDigest: "v", before: "b", done: true, result: { plans: ["01-01", "01-02"], waveExecuted: false } };
-  let during = null;
-  const first = await exec(g, { gapsOnly: true }, { "exec-01-02": () => { during = g.attempts.gap.result.waveExecuted; return NULL("quota exhausted"); } });
-  assert.equal(first.result.status, "needs-owner");
-  assert.equal(during, false, "the cap is not counted before the gate");
-  assert.equal(g.attempts.gap.result.waveExecuted, false);
-  fs.rmSync(path.join(g.root, `${PD}/01-02-HALT.json`));
-  const fresh = await exec(g, { gapsOnly: true }, {}, "wf_fresh");
-  assert.equal(fresh.result.status, "executed", JSON.stringify(fresh.result));
-  assert.deepEqual(fresh.calls.filter((c) => c.opts.label.startsWith("exec-")).map((c) => c.opts.label), ["exec-01-02"]);
-  assert.equal(g.attempts.gap.result.waveExecuted, true);
-  assert.equal(g.attempts.gap.result.waveRunId, "wf_fresh");
-  const again = makeExecWorld({ waves: [[task("01-01"), task("01-02")]], prefix: "gap-", meta: { "01-01": { gap: true }, "01-02": { gap: true } } });
-  again.attempts.gap = { ...g.attempts.gap, result: { ...g.attempts.gap.result } };
-  const capped = await exec(again, { gapsOnly: true }, {}, "wf_other");
-  assert.equal(capped.calls.filter((c) => c.opts.label.startsWith("exec-")).length, 0);
-  assert.match(capped.result.reason, /capped at one wave/);
-});
-
 test("K13 W9 a partial SUMMARY older than a halt clear without --resume is re-dispatched in shared isolation", async () => {
   const w = makeExecWorld({ waves: [[task("01-01")]] });
   w.write(sumOf("01-01"), "---\nstatus: partial\nkey-files:\n  created: []\n---\npartial\n");

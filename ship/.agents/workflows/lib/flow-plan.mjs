@@ -1,121 +1,84 @@
-// Planning verbs of the default gsd-plan composition (THIN.md stage 2, kit feedback 87). gsd-plan.js keeps the step order, the
-// agent calls, the stops and their answers; what is deterministic lives here, as pure verbs (JSON in, one JSON answer out, no
-// record written; plan-progress.json stays with flow-plan-state.mjs):
-//   plan-args          the run's arguments checked (GSDF-15) and normalised, the settings each revision key hashes, the skeleton
-//                      lane inputs, the agent schemas and the planner markers
+// Planning verbs of the default gsd-plan composition (THIN.md stage 2, kit feedback 87). gsd-plan.js keeps the step order of
+// upstream plan-phase, the agent calls, the stops and their answers; what is deterministic lives here, as pure verbs (JSON in,
+// one JSON answer out, no record written):
+//   plan-args          the run's arguments checked (GSDF-15) and normalised, the settings each revision key hashes, the agent
+//                      schemas and the planner markers
 //   plan-prompt <kind> an agent prompt of the composition, from the kit templates `.agents/workflows/prompts/plan-*.md`
-//   plan-skeleton <op> the skeleton gate's issue book: the issues the lanes raised and their fates, the passes, the report
-//   plan-probes        the checker's deterministic probes as issues (countProbes, the Files/plan lines)
-//   plan-linked        the plans a plan edit can affect (incremental recheck, kit feedback 76)
-//   plan-realloc-diff  what an outline reallocation changed (kit feedback 69)
-//   plan-replan-keep   what the owner's answer to a conflict about some plans keeps on the rerun (101 F3)
-//   plan-streams-end, plan-checker-reply, plan-dependents: the streams flow's end, a checker reply's issues, the dependent plans (O65, O67)
+//   plan-probes        the checker's deterministic probes as issues (upstream step 10 probes)
+//   plan-round         one checker round of the revision loop (upstream step 12): the issues that count, the advisories, the
+//                      issues forceProceed names
+//   plan-force         what forceProceed accepts when the loop stops with issues (upstream "Force proceed")
+//   plan-validation    what the validation strategy step means for the run
 import fs from "node:fs";
 import path from "node:path";
-import { read } from "./flow-files.mjs";
 import { fillTemplate, templateFile, templateText } from "./flow-prompt.mjs";
 import { readText } from "../../harness/lib/io.mjs";
 import { decisionLines, decisionsOf } from "../../harness/lib/owner-answers.mjs";
 import { kitHelpers } from "../../harness/workflow/script.mjs";
 
-const { PH, policyBlock, digestLine } = kitHelpers({ shell: null, agent: null });
+const { policyBlock, digestLine } = kitHelpers({ shell: null, agent: null });
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
-const asArray = (v) => (Array.isArray(v) ? v : []);
 const isInt13 = (v) => Number.isInteger(v) && v >= 1 && v <= 3;
 // Kit feedback 89 F3: words of a promise in a forceProceed reason (a follow-up the reason says will happen).
 export const FORCE_PROMISE = /\b(?:will|shall|going to|later|follow[- ]?ups?|todo|remember to|next run|before (?:execut(?:e|ion|ing)|the executors?))\b/i;
-const cut300 = (s) => String(s ?? "").replace(/\s+/g, " ").replace(/\|/g, "/").slice(0, 300);
-const failedText = (what, reason) => `${what}${reason ? `: ${reason}` : " returned nothing"}`;
 
-// ---- agent schemas and planner markers (contracts of the planner, checker, lane and architect agents) ----
+// ---- agent schemas and planner markers (contracts of the planner and checker agents) ----
 export const OWNER_MARKERS = ["REVISION_CONFLICT", "PHASE SPLIT RECOMMENDED", "SOURCE AUDIT", "CHECKPOINT REACHED", "PLANNING INCONCLUSIVE"];
-export const KNOWN_MARKERS = [...OWNER_MARKERS, "OUTLINE COMPLETE", "PLANNING COMPLETE", "REVISION COMPLETE", "WIRING COMPLETE"];
+export const KNOWN_MARKERS = [...OWNER_MARKERS, "PLANNING COMPLETE", "REVISION COMPLETE"];
 const PLANNER_SCHEMA = {
   type: "object",
-  properties: { marker: { type: "string" }, summary: { type: "string" }, question: { type: "string" }, plans: { type: "array", items: { type: "string" }, description: "with an owner marker: the proposal, one string per proposed split group (PHASE SPLIT RECOMMENDED) or per audit option (SOURCE AUDIT)" }, conflict: { type: "object" }, changes: { type: "array" }, plan_changes: { type: "array", items: { type: "object", properties: { plan: { type: "string" }, path: { type: "string" }, change: { type: "string" } }, required: ["plan", "change"] }, description: "same wave only: a change a plan of your wave needs, and only when that plan's owns hold path (one entry per plan, its id NN-MM). The flow marks that plan for re-planning with this change. A file an earlier wave's plan owns is not an entry: add the path to your own owns and make the change in your plan. A file a later wave's plan owns may be named here; the flow logs a note for that plan's planner and does not re-plan a plan already recorded. Never leave a same-wave follow-up only in the summary" } },
+  properties: { marker: { type: "string" }, summary: { type: "string" }, question: { type: "string" }, plans: { type: "array", items: { type: "string" }, description: "with an owner marker: the proposal, one string per proposed split group (PHASE SPLIT RECOMMENDED) or per audit option (SOURCE AUDIT)" }, conflict: { type: "object" }, changes: { type: "array" } },
   required: ["marker"],
 };
-const ISSUE = { type: "object", properties: { plan: { type: ["string", "null"] }, dimension: { type: "string" }, severity: { type: "string" }, required_property: { type: "string" }, description: { type: "string" }, evidence: { type: "string" }, fix_hint: { type: "string" }, target: { type: "string" } }, required: ["severity", "required_property", "description"] };
-const ISSUES_SCHEMA = { type: "object", properties: { issues: { type: "array", items: ISSUE } }, required: ["issues"] };
-const RESOLUTION_SCHEMA = { type: "object", properties: { resolved: { type: "array", items: { type: "object", properties: { id: { type: "string" }, evidence: { type: "string" } }, required: ["id"] } } }, required: ["resolved"] };
-const CHECKER_SCHEMA = { type: "object", properties: { issues: { type: "array", items: ISSUE }, resolved: RESOLUTION_SCHEMA.properties.resolved }, required: ["issues"] };
-// Kit feedback 69: with gsd.checker_reallocate the checker names, per issue, whether the fix is a revision or a new allocation.
-const OUTCOME_ISSUE = { ...ISSUE, properties: { ...ISSUE.properties, outcome: { type: "string", enum: ["revise", "reallocate"] } } };
-const CHECKER_SCHEMA_REALLOC = { ...CHECKER_SCHEMA, properties: { ...CHECKER_SCHEMA.properties, issues: { type: "array", items: OUTCOME_ISSUE } } };
-const ARCHITECT_SCHEMA = { type: "object", properties: { status: { type: "string", enum: ["complete", "conflict"] }, sharedChanges: { type: "array" }, outlineChanges: { type: "array" }, conflicts: { type: "array" } }, required: ["status"] };
-export const SCHEMAS = Object.freeze({ planner: PLANNER_SCHEMA, issues: ISSUES_SCHEMA, resolution: RESOLUTION_SCHEMA, checker: CHECKER_SCHEMA, checkerRealloc: CHECKER_SCHEMA_REALLOC, architect: ARCHITECT_SCHEMA });
+const ISSUE = { type: "object", properties: { plan: { type: ["string", "null"] }, dimension: { type: "string" }, severity: { type: "string" }, required_property: { type: "string" }, description: { type: "string" }, evidence: { type: "string" }, fix_hint: { type: "string" } }, required: ["severity", "required_property", "description"] };
+const CHECKER_SCHEMA = { type: "object", properties: { issues: { type: "array", items: ISSUE } }, required: ["issues"] };
+export const SCHEMAS = Object.freeze({ planner: PLANNER_SCHEMA, checker: CHECKER_SCHEMA });
 
-// ---- plan-args (GSDF-15): every check runs before the first agent, in this order; the first problem is the answer ----
-// A skeleton lane's lens text: a kit lens names its file; an adapter lens of stage skeleton carries its text (G029: a lens
-// without a stage is a code lens). null: the lens is neither.
-function lensText(lens, kitLenses, adapter) {
-  if (kitLenses.includes(lens)) return `Lens: ${lens}. Follow the lens text in .agents/workflows/lenses/${lens}.md.`;
-  const custom = (adapter?.review_lenses ?? []).find((l) => l.name === lens && (l.stage ?? "code") === "skeleton");
-  return custom ? `Lens: ${lens}.\n${custom.text}` : null;
-}
-
-// GSDF-18: per-run overrides pass as model/effort (the engine records the roles the calls resolved to); G029: an unset lane field
-// (undefined) leaves the per-run override in place instead of erasing it.
-function roleOpts(overrides, role, extra = {}) {
-  const o = { ...(overrides[role] ?? {}), ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
+// GSDF-18: per-run overrides pass as model/effort (the engine records the roles the calls resolved to).
+function roleOpts(overrides, role) {
+  const o = overrides[role] ?? {};
   const out = { role };
   if (o.model) out.model = o.model;
   if (o.effort) out.effort = o.effort;
   return out;
 }
-const ROLES = ["planner", "outline", "checker", "architect", "skeleton_lane"];
+const ROLES = ["planner", "checker"];
+const EXISTING = ["revise", "keep"];
 
-// `policy`: the composition policies the script resolved (kit feedback 87, RF: a gsd.* policy key is read by the script only, each
-// overridden by its argument); `gsd`: the kit settings (plan_limits, roles, tracer_extra_files, files_per_plan).
-export function planArgs(root, { args = {}, policy = {}, gsd: g = {}, adapter = {}, kitLenses = [] } = {}) {
+// ---- plan-args (GSDF-15): every check runs before the first agent, in this order; the first problem is the answer ----
+// `policy`: the composition policies the script resolved (each gsd.* key overridden by its argument); `gsd`: the kit settings.
+export function planArgs(root, { args = {}, policy = {}, gsd: g = {}, adapter = {} } = {}) {
   const a = isObj(args) ? args : {};
   const failed = (reason) => ({ status: "failed", reason, code: 1 });
-  const { mode, tracer, reversibilityGates, maxSkeletonPasses, maxCheckIterations, skeletonLanes: lanesArg, wiring: wiringMode, planReview, planFlow } = policy;
-  // Kit feedback 69, 76: reallocation rounds the checker may send plans back to the outline (staged flow, plan mode only), and the recheck scope.
-  const reallocRounds = planFlow === "staged" && mode === "plan" ? policy.checkerReallocate : 0;
-  const recheckMode = mode === "plan" ? policy.checkerRecheck : "full";
+  const { mode, tracer, reversibilityGates, maxCheckIterations, planReview } = policy;
   const roleOverrides = a.roles ?? {};
   if (!["plan", "gaps"].includes(mode)) return failed(`mode must be plan or gaps, not ${mode}`);
-  if (!isInt13(maxSkeletonPasses)) return failed(`maxSkeletonPasses must be an integer 1..3, not ${maxSkeletonPasses}`);
   if (!isInt13(maxCheckIterations)) return failed(`maxCheckIterations must be an integer 1..3, not ${maxCheckIterations}`);
-  // No lane turns the skeleton review off (the default: upstream GSD reviews no outline); a lane needs a non-empty lens.
-  if (!Array.isArray(lanesArg) || lanesArg.some((l) => typeof l?.lens !== "string" || !l.lens.trim())) return failed("skeletonLanes needs a list of lanes, each with a non-empty lens");
-  if (!["auto", "always", "never"].includes(wiringMode)) return failed(`wiring must be auto, always or never, not ${wiringMode}`);
-  if (!["staged", "streams"].includes(planFlow)) return failed(`planFlow must be staged or streams, not ${planFlow}`);
+  // Upstream step 6: plans on disk are revised (add more plans), kept as they are, or replanned from scratch.
+  if (a.existing !== undefined && !EXISTING.includes(a.existing)) return failed(`existing must be revise or keep, not ${JSON.stringify(a.existing)}`);
+  if (a.existing !== undefined && a.replan) return failed("replan plans the phase from scratch; it cannot go with existing");
   if (a.forceProceed !== undefined && !String(a.forceProceed?.reason ?? "").trim()) return failed("forceProceed needs a non-empty reason");
   // Kit feedback 89 F3: the accepted issues are records gsd-execute stops on until the owner answers them; a reason that promises
   // a follow-up (which nothing would track) is refused.
   const promise = a.forceProceed !== undefined ? FORCE_PROMISE.exec(String(a.forceProceed.reason)) : null;
   if (promise) return failed(`forceProceed reason promises a follow-up ("${promise[0]}"); the accepted issues are recorded (ph gsd accepted list) and gsd-execute stops before their plans until the owner confirms or resolves each one, so the reason says only why they are accepted now`);
-  // Kit feedback 71: forceProceed.issues names the checker issues the owner accepts; without it every issue still stuck is accepted.
+  // Kit feedback 71: forceProceed.issues names the checker issues the owner accepts; without it every issue left at the stop is accepted.
   const forcedIssues = a.forceProceed?.issues ?? null;
   if (forcedIssues !== null && (!Array.isArray(forcedIssues) || !forcedIssues.length || forcedIssues.some((i) => !i || typeof i !== "object" || !(i.plan === null || (typeof i.plan === "string" && i.plan.trim())) || typeof i.dimension !== "string" || !i.dimension.trim()))) return failed("forceProceed.issues needs a non-empty list of {plan (a plan id, null for a phase-level issue), dimension}");
   if (a.reviewGuidance !== undefined && (typeof a.reviewGuidance !== "string" || !a.reviewGuidance.trim())) return failed("reviewGuidance needs non-empty text");
-  // Kit feedback 101 F3: the answer to a planner's conflict about these plans (the stop's args), for the inputs record it names.
-  const rp = a.replanPlans;
-  if (rp !== undefined && (!isObj(rp) || !Array.isArray(rp.plans) || !rp.plans.length || rp.plans.some((id) => typeof id !== "string" || !/^\d+(\.\d+)?-\d+$/.test(id)) || typeof rp.inputs !== "string" || !rp.inputs)) return failed("replanPlans needs {plans: [plan ids NN-MM], inputs: the inputs digest the stop named}");
-  if (rp !== undefined && a.replan) return failed("replanPlans keeps the outline and the other plans; it cannot go with replan");
   if (a.skipResearch && typeof a.researchSkipReason !== "string") return { status: "needs-owner", stage: "Research", reason: "skipResearch needs a researchSkipReason", code: 1 };
-  const lanes = lanesArg.map((l, i) => ({ id: `L${i + 1}`, lens: l.lens, model: l.model, effort: l.effort, text: lensText(l.lens, kitLenses, adapter), opts: roleOpts(roleOverrides, "skeleton_lane", { model: l.model, effort: l.effort }) }));
-  const unknownLens = lanes.find((l) => !l.text);
-  if (unknownLens) return failed(`skeleton lane lens '${unknownLens.lens}' is neither a skeleton kit lens (${kitLenses.join(", ")}) nor an adapter.review_lenses entry of stage skeleton`);
-  // G017: the effective settings each gated judgment reads, hashed into its revision key (`--settings`): a changed lane, role or
-  // limit reruns the judgments it decides; each key takes only the settings its own judgments read. kit-feedback 37: the checked
-  // key takes tracer_extra_files only when set, so earlier records stay valid. A plan key takes the planning limits only: the
-  // planner's model, effort or agent is how a plan was written, and upstream keeps a written plan (kit feedback W20).
+  // G017: the effective settings each gated judgment reads, hashed into its revision key (`--settings`): the plans key takes the
+  // planning settings, the checked key those and the checker's (tracer_extra_files and files_per_plan only when set).
   const roleOf = (name) => ({ ...(g.roles?.[name] ?? {}), ...(roleOverrides[name] ?? {}) });
   const planning = { tracer, reversibilityGates, granularity: policy.granularity, plan_limits: g.plan_limits, stack_skill: adapter.stack_skill ?? null };
   const tracerExtraFiles = g.tracer_extra_files;
   const settings = {
-    freeze: { lanes: lanes.map((l) => ({ lens: l.lens, text: l.text, model: l.model ?? null, effort: l.effort ?? null })), skeleton_lane: roleOf("skeleton_lane"), tracer, maxSkeletonPasses },
-    plan: planning,
-    checked: { ...planning, checker: roleOf("checker"), maxCheckIterations, ...(tracerExtraFiles ? { tracerExtraFiles } : {}), ...(g.files_per_plan ? { filesPerPlan: g.files_per_plan } : {}), ...(reallocRounds ? { reallocRounds } : {}) },
+    plans: planning,
+    checked: { ...planning, checker: roleOf("checker"), maxCheckIterations, ...(tracerExtraFiles ? { tracerExtraFiles } : {}), ...(g.files_per_plan ? { filesPerPlan: g.files_per_plan } : {}) },
   };
-  // G009: the lanes, their lens texts and the role settings are skeleton-review inputs (SKELETON-LANES.json, hashed by the skeleton key).
-  const laneInputs = { role: { ...g.roles?.skeleton_lane, ...roleOverrides.skeleton_lane }, lanes: lanes.map((l) => ({ id: l.id, lens: l.lens, model: l.model ?? null, effort: l.effort ?? null, text: l.text, file: kitLenses.includes(l.lens) ? read(root, `.agents/workflows/lenses/${l.lens}.md`).text ?? null : null })) };
   return {
-    status: "ok", mode, tracer, reversibilityGates, maxSkeletonPasses, maxCheckIterations, wiringMode, planReview, planFlow, reallocRounds, recheckMode,
-    roleOverrides, roles: Object.fromEntries(ROLES.map((r) => [r, roleOpts(roleOverrides, r)])), forcedIssues, tracerExtraFiles, lanes, settings, laneInputs, skeleton: skeletonBook(lanes), schemas: SCHEMAS, ownerMarkers: OWNER_MARKERS, knownMarkers: KNOWN_MARKERS,
+    status: "ok", mode, tracer, reversibilityGates, maxCheckIterations, planReview, existing: a.existing ?? null, replan: a.replan === true,
+    roleOverrides, roles: Object.fromEntries(ROLES.map((r) => [r, roleOpts(roleOverrides, r)])), forcedIssues, tracerExtraFiles, settings, schemas: SCHEMAS, ownerMarkers: OWNER_MARKERS, knownMarkers: KNOWN_MARKERS,
   };
 }
 
@@ -143,18 +106,13 @@ export function renderPlanTemplate(root, name, vars) {
 
 const json = (v) => JSON.stringify(v);
 const bullets = (list) => list.map((e) => `- ${typeof e === "string" ? e : JSON.stringify(e)}`).join("\n");
-// The paths of a phase: <phaseDir>/<nn>-<name>.
-function phasePaths(ctx) {
-  const P = (name) => `${ctx.phaseDir}/${ctx.nn}-${name}`;
-  return { P, OUTLINE: P("PLAN-OUTLINE.md"), MANIFEST: P("PLAN-OUTLINE.manifest.json"), WIRING: P("WIRING.md"), planPath: (id) => `${ctx.phaseDir}/${id}-PLAN.md` };
-}
+const planPathOf = (ctx) => (id) => `${ctx.phaseDir}/${id}-PLAN.md`;
 // Kit feedback 99 F1: the owner's decisions of the phase (`ph gsd decide`, owner-answers.json), one line each; empty without any.
 const decisionsText = (root, ctx) => decisionLines(decisionsOf(path.join(root, ctx.phaseDir)));
 function planningContext(root, ctx, mode) {
-  const { P } = phasePaths(ctx);
   const limits = ctx.planLimits ?? {};
   return renderPlanTemplate(root, "plan-context", {
-    phase: `${ctx.N}${ctx.phaseName ? ` (${ctx.phaseName})` : ""}`, phaseDir: ctx.phaseDir, mode, contextFile: P("CONTEXT.md"), decisions: decisionsText(root, ctx),
+    phase: `${ctx.N}${ctx.phaseName ? ` (${ctx.phaseName})` : ""}`, phaseDir: ctx.phaseDir, mode, contextFile: `${ctx.phaseDir}/${ctx.nn}-CONTEXT.md`, decisions: decisionsText(root, ctx),
     research: ctx.approvedResearch ? `${ctx.approvedResearch} (approved research)` : "research: NONE approved",
     requirements: ctx.reqIds?.length ? ctx.reqIds.join(", ") : "none declared", instructions: (ctx.instructions ?? []).join(", ") || "none", stackSkill: ctx.stackSkill ?? "none",
     tracer: String(ctx.tracer), reversibilityGates: String(ctx.reversibilityGates), granularity: String(ctx.granularity),
@@ -162,55 +120,39 @@ function planningContext(root, ctx, mode) {
     validationSkipped: ctx.validation?.skipped ?? "", validationPath: ctx.validation?.path ?? "",
   });
 }
-const revisionContext = (root, plans, issues) => renderPlanTemplate(root, "plan-revision", { plans: plans.join(", ") || "none", issues: json(issues) });
 const PLANNER_TAIL = (root, ctx, d) => ({ policy: policyBlock(ctx.approvedResearch ?? null), returnNote: renderPlanTemplate(root, "plan-return", {}), digest: digestLine(d.key, d.digest) });
-const issueView = (list, keys) => list.map((i) => Object.fromEntries(keys.map((k) => [k, i[k]])));
 
 const KINDS = {
-  outline: (root, ctx, d, p) => renderPlanTemplate(root, "plan-outline", { context: planningContext(root, ctx, "outline"), specless: renderPlanTemplate(root, "plan-specless", {}), outline: p.OUTLINE, manifest: p.MANIFEST, existing: d.existing ? `${p.OUTLINE} and its manifest are on disk from an earlier run: revise them for what changed in the inputs (the owner's decisions above, CONTEXT, the research); keep every row and manifest entry the change does not touch exactly as it is (id, text, wave, owns), so the plans written on them are kept.` : "", ph: PH, checkArgs: d.checkArgs.join(" "), ...PLANNER_TAIL(root, ctx, { key: "inputs", digest: d.digest }) }),
-  "outline-fix": (root, ctx, d, p) => renderPlanTemplate(root, "plan-outline-fix", { outline: p.OUTLINE, manifest: p.MANIFEST, errors: `\n${bullets(d.errors)}`, ...PLANNER_TAIL(root, ctx, { key: "inputs", digest: d.digest }) }),
-  // A revision of plans (or of the outline): the planning context in revision mode and the issues to answer.
-  revise: (root, ctx, d) => renderPlanTemplate(root, "plan-revise", { context: planningContext(root, ctx, "revision"), revision: revisionContext(root, d.plans, d.issues), threatRanges: threatRangesText(d.plans), ...PLANNER_TAIL(root, ctx, d) }),
-  write: (root, ctx, d, p) => {
-    const quotes = (d.wiringText ?? "").split(/\r?\n/).filter((l) => l.includes(d.id)).slice(0, 40);
-    const wiring = d.wiringText ? renderPlanTemplate(root, "plan-write-wiring", { id: d.id, wiring: p.WIRING, quotes: quotes.map((l) => `> ${l}`).join("\n") || "> (none name this plan)" }) : "No WIRING contract for this phase.";
-    const range = threatRangeOf(d.id);
-    return renderPlanTemplate(root, "plan-write", { context: planningContext(root, ctx, "standard"), specless: renderPlanTemplate(root, "plan-specless", {}), plan: p.planPath(d.id), id: d.id, manifest: p.MANIFEST, entry: json(d.entry), owns: json(d.entry?.owns ?? []), wave: String(d.wave ?? 1), sameWave: d.sameWave?.length ? d.sameWave.join("; ") : "none", wiring, carried: bullets(d.carried ?? []), threatRange: range?.range ?? "", threatExample: range?.example ?? "", ...PLANNER_TAIL(root, ctx, { key: "freeze", digest: d.digest }) });
+  // Upstream step 8: the one planner of the phase writes every PLAN file (standard), or the gap-closure plans (gap_closure, --gaps).
+  // `existing` lists the plans on disk the planner revises and adds to (upstream step 6, "Add more plans"); empty: a fresh phase.
+  plan: (root, ctx, d) => {
+    const P = planPathOf(ctx);
+    const gaps = d.mode === "gap_closure";
+    return renderPlanTemplate(root, gaps ? "plan-gaps" : "plan-write", {
+      context: planningContext(root, ctx, d.mode), specless: renderPlanTemplate(root, "plan-specless", {}), phase: String(ctx.N), phaseDir: ctx.phaseDir, nn: ctx.nn,
+      first: String(d.nextNo ?? 1).padStart(2, "0"), existing: (d.existing ?? []).map(P).join(", "),
+      ...(gaps ? { report: `${ctx.phaseDir}/${ctx.nn}-VERIFICATION.md`, gaps: json(d.gaps ?? []) } : {}),
+      ...PLANNER_TAIL(root, ctx, { key: d.key ?? "plans", digest: d.digest }),
+    });
   },
-  fix: (root, ctx, d, p) => { const range = threatRangeOf(d.id); return renderPlanTemplate(root, "plan-fix", { plan: p.planPath(d.id), errors: `\n${bullets(d.errors)}`, threatRange: range?.range ?? "", threatExample: range?.example ?? "", ...PLANNER_TAIL(root, ctx, { key: "freeze", digest: d.digest }) }); },
-  realloc: (root, ctx, d, p) => renderPlanTemplate(root, "plan-realloc", {
-    context: planningContext(root, ctx, "revision"), revision: revisionContext(root, [p.OUTLINE, p.MANIFEST], d.sent.map(({ plan, probe, dimension, description }) => ({ plan, dimension: dimension || probe || "", severity: "blocker", description }))),
-    round: String(d.round), named: d.named.join(", "), whose: d.named.length > 1 ? "their" : "its", lines: d.lines ? ` (plan size lines: warning at ${d.lines.warning}+, blocker at ${d.lines.blocker}+ files)` : "",
-    outline: p.OUTLINE, manifest: p.MANIFEST, plansPerPhase: String(ctx.planLimits?.plans_per_phase), wavesPerPhase: String(ctx.planLimits?.waves_per_phase), ph: PH, checkArgs: d.checkArgs.join(" "),
-    ...PLANNER_TAIL(root, ctx, { key: "inputs", digest: d.digest }),
+  // Upstream step 12: the same planner revises the plans for the checker's issues.
+  revise: (root, ctx, d) => renderPlanTemplate(root, "plan-revise", {
+    context: planningContext(root, ctx, "revision"),
+    revision: renderPlanTemplate(root, "plan-revision", { plans: (d.plans ?? []).map(planPathOf(ctx)).join(", ") || "none", issues: json(d.issues ?? []), iteration: String(d.iteration ?? 1), max: String(d.max ?? 3), count: String((d.issues ?? []).length) }),
+    ...PLANNER_TAIL(root, ctx, d),
   }),
-  gaps: (root, ctx, d, p) => renderPlanTemplate(root, "plan-gaps", {
-    context: planningContext(root, ctx, "gap_closure"), report: p.P("VERIFICATION.md"), gaps: json(d.gaps ?? []), phaseDir: ctx.phaseDir, nn: ctx.nn, first: String(d.nextNo).padStart(2, "0"),
-    kept: (d.kept ?? []).map(p.planPath).join(", "), ...PLANNER_TAIL(root, ctx, { key: "verification", digest: d.digest }),
-  }),
-  architect: (root, ctx, d, p) => renderPlanTemplate(root, "plan-architect", { context: planningContext(root, ctx, "wiring"), wiring: p.WIRING, outline: p.OUTLINE, manifest: p.MANIFEST, why: d.why, policy: policyBlock(ctx.approvedResearch ?? null), digest: digestLine("inputs", d.digest) }),
-  "skeleton-lane": (root, ctx, d) => renderPlanTemplate(root, "plan-skeleton-lane", {
-    lens: d.lens, phase: String(ctx.N), goal: ctx.goal ? ` (goal: ${ctx.goal})` : "", files: d.files.join(", "), requirements: (ctx.reqIds ?? []).join(", ") || "none", tracer: String(ctx.tracer),
-    warnings: json(d.warnings ?? []), edges: json(d.edges ?? []), focusNamed: d.focus ? d.focus.named.join(", ") : "", focusChanged: d.focus ? d.focus.changed.join(", ") : "",
-    // Kit feedback 99 F1, 101 F2: the owner's decisions, and the existing test files the verify commands run with their owner plans.
-    decisions: decisionsText(root, ctx), inherited: d.tests?.length ? json(d.tests) : "",
-    policy: policyBlock(ctx.approvedResearch ?? null), digest: digestLine("freeze", d.digest),
-  }),
-  "skeleton-resolve": (root, ctx, d) => renderPlanTemplate(root, "plan-skeleton-resolve", { lens: d.lens, files: d.files.join(", "), issues: json(issueView(d.open, ["id", "plan", "required_property", "description", "fix_hint"])), policy: policyBlock(ctx.approvedResearch ?? null), digest: digestLine("freeze", d.digest) }),
-  checker: (root, ctx, d, p) => {
+  // The planner's repair turn for the errors `ph gsd verify plan-structure` reported (the kit's stand-in for the planner's own validate_plan step).
+  fix: (root, ctx, d) => renderPlanTemplate(root, "plan-fix", { plan: planPathOf(ctx)(d.id), errors: `\n${bullets(d.errors)}`, ...PLANNER_TAIL(root, ctx, d) }),
+  // Upstream step 10: one fresh read-only checker over the phase's plans (or the gap plans).
+  checker: (root, ctx, d) => {
     const f = d.filesPerPlan;
     const t = f && d.tracerExtraFiles;
     return renderPlanTemplate(root, "plan-checker", {
-      phase: String(ctx.N), plans: d.live.map(p.planPath).join(", "), context: planningContext(root, ctx, d.gapScoped ? "gap_closure" : "standard"),
+      phase: String(ctx.N), goal: ctx.goal ?? "", plans: d.live.map(planPathOf(ctx)).join(", "), context: planningContext(root, ctx, d.gapScoped ? "gap_closure" : "standard"),
       filesWarning: f ? String(f.warning) : "", filesBlocker: f ? String(f.blocker) : "", tracerWarning: t ? String(f.warning + d.tracerExtraFiles) : "", tracerBlocker: t ? String(f.blocker + d.tracerExtraFiles) : "",
-      sendBackFile: d.sendBack ? d.probeFile : "", probeFile: d.probeFile, carried: bullets(d.carried ?? []),
-      earlier: d.earlier?.length ? json(issueView(d.earlier, ["id", "plan", "dimension", "required_property", "description", "fix_hint"])) : "",
-      threatRanges: threatRangesText(d.live),
-      policy: policyBlock(ctx.approvedResearch ?? null), freezeDigest: digestLine("freeze", d.freeze), checkedDigest: digestLine("checked", d.checked),
+      probeFile: d.probeFile, carried: bullets(d.carried ?? []), policy: policyBlock(ctx.approvedResearch ?? null), digest: digestLine("checked", d.checked),
     });
   },
-  depcheck: (root, ctx, d, p) => renderPlanTemplate(root, "plan-depcheck", { plan: p.planPath(d.id), providers: d.providers.map((x) => x.path).join(", "), interfaces: json(d.providers), policy: policyBlock(ctx.approvedResearch ?? null), freezeDigest: digestLine("freeze", d.freeze), planDigest: digestLine(`plan:${d.id}`, d.planHash) }),
-  "join-resolve": (root, ctx, d, p) => renderPlanTemplate(root, "plan-join-resolve", { plans: d.scope.map(p.planPath).join(", "), blockers: json(issueView(d.asked, ["id", "plan", "dimension", "required_property", "description", "fix_hint"])), policy: policyBlock(ctx.approvedResearch ?? null), freezeDigest: digestLine("freeze", d.freeze), keyDigest: digestLine(d.key, d.hash) }),
 };
 export const PROMPT_KINDS = Object.freeze(Object.keys(KINDS));
 
@@ -220,221 +162,70 @@ export function planPrompt(root, kind, input = {}) {
   if (!build) throw new Error(`unknown plan prompt '${kind}'; one of ${PROMPT_KINDS.join(", ")}`);
   const { ctx, ...data } = input;
   if (!isObj(ctx) || typeof ctx.phaseDir !== "string" || typeof ctx.nn !== "string") throw new Error("plan-prompt needs ctx {N, nn, phaseDir, ...}");
-  return { kind, text: build(root, ctx, data, phasePaths(ctx)) };
+  return { kind, text: build(root, ctx, data) };
 }
 
-// ---- plan-skeleton <op>: the skeleton gate's issue book (GSDF-21..23) ----
-// sk: {lanes [{id, lens, text, model, effort, resolved}], issues [{id, lane, plan, ..., state, resolution}], seq, passCounts, failures
-// [[lane, reason]], laneIssueIds}. Each op answers the new sk and the info notes it moved to the advisories.
-const sevClass = (s) => (s === "info" ? "info" : s === "warning" ? "warning" : "blocker"); // unknown severity = blocker
-const integrationLane = (sk) => (sk.lanes.find((l) => l.lens === "integration") ?? sk.lanes[0]).id;
-const openOf = (sk) => sk.issues.filter((i) => i.state === "open");
-const blockersOf = (sk) => openOf(sk).filter((i) => i.severity === "blocker");
-function addIssue(sk, laneId, raw, advisories) {
-  const sev = sevClass(String(raw.severity ?? "").toLowerCase());
-  if (sev === "info") { advisories.push({ lane: laneId, plan: raw.plan ?? null, description: raw.description }); return null; }
-  const id = `${laneId}-${++sk.seq}`;
-  sk.issues.push({ id, lane: laneId, plan: raw.plan ?? null, dimension: raw.dimension ?? "", required_property: raw.required_property ?? "", severity: sev, target: raw.target ?? "outline", description: raw.description ?? "", evidence: raw.evidence ?? "", fix_hint: raw.fix_hint ?? "", state: "open", resolution: "" });
-  return id;
-}
-function renderReview(sk, gate, advisories, nn) {
-  const rows = (list, cols) => list.map((i) => `| ${cols.map((c) => cut300(i[c])).join(" | ")} |`);
-  const open = openOf(sk);
-  const resolved = sk.issues.filter((i) => i.state === "resolved");
-  const failures = new Map(sk.failures);
-  return [
-    `# Phase ${nn} outline review`, "", `Status: ${gate.status}${gate.reason ? ` (${gate.reason})` : ""}`, "",
-    "## Lanes", "", "| lane | lens | model | effort | result |", "| --- | --- | --- | --- | --- |",
-    ...sk.lanes.map((l) => `| ${l.id} | ${l.lens} | ${l.resolved?.model ?? "unresolved"} | ${l.resolved?.effort ?? "agent default"} | ${failures.has(l.id) ? `failed: ${cut300(failures.get(l.id) ?? "no reply")}` : "ok"} |`), "",
-    "## Passes", "", ...sk.passCounts.map((c, i) => `- pass ${i + 1}: ${c} open`), "",
-    "## Open", "", "| id | lane | plan | severity | target | required_property | description | evidence |", "| --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...rows(open, ["id", "lane", "plan", "severity", "target", "required_property", "description", "evidence"]), "",
-    "## Resolved", "", "| id | lane | description | evidence |", "| --- | --- | --- | --- |",
-    ...rows(resolved, ["id", "lane", "description", "resolution"]), "",
-    "## Advisories", "", ...(advisories.length ? advisories.map((x) => `- ${x.lane}${x.plan ? ` ${x.plan}` : ""}: ${cut300(x.description)}`) : ["- none"]), "",
-    "## Report", "", "```json", JSON.stringify({ status: gate.status, passes: sk.passCounts, open: open.map((i) => i.id), resolved: resolved.map((i) => i.id) }), "```", "",
-  ].join("\n");
-}
-// Kit feedback 64: a skeleton issue is applied once its lane's resolution check confirmed the revision; an open blocker of a
-// REVISION_CONFLICT stop is a conflict; a warning of a passed gate and every info note are carried. Confirmed: applied blockers.
-function skeletonFindings(sk, gate, advisories) {
-  const lensOf = (laneId) => sk.lanes.find((l) => l.id === laneId)?.lens ?? null;
-  const conflict = String(gate.marker ?? "").includes("REVISION_CONFLICT");
-  const raised = sk.issues.map((i) => {
-    const blocking = i.severity === "blocker";
-    const fate = i.state === "resolved" ? "applied" : blocking ? (conflict ? "conflict" : "open") : gate.status === "passed" ? "carried" : "open";
-    return { id: i.id, plan: i.plan, class: i.dimension || lensOf(i.lane), lane: i.lane, lens: lensOf(i.lane), source: sk.laneIssueIds.includes(i.id) ? "lane" : "flow", severity: i.severity, blocking, confirmed: blocking && fate === "applied", fate, description: cut300(i.description) };
-  });
-  const notes = advisories.filter((x) => sk.lanes.some((l) => l.id === x.lane)).map((x, k) => ({ id: `${x.lane}-info-${k + 1}`, plan: x.plan ?? null, class: lensOf(x.lane), lane: x.lane, lens: lensOf(x.lane), source: "lane", severity: "info", blocking: false, confirmed: false, fate: "carried", description: cut300(x.description) }));
-  return [...raised, ...notes];
-}
-const SKELETON_OPS = {
-  // The first pass: each lane's reply (null: the lane failed) and the architect's outline changes. A failed lane keeps the findings
-  // of the lanes that answered; `failed` names the failed lanes.
-  first: (sk, { replies = [], outlineChanges = [] }, adv) => {
-    for (const [i, r] of replies.entries()) {
-      const lane = sk.lanes[i];
-      lane.resolved = { model: r?.model ?? null, effort: r?.effort ?? null };
-      if (!r || r.result === null || r.result === undefined) sk.failures.push([lane.id, r?.reason ?? null]);
-      else for (const raw of r.result.issues ?? []) { const id = addIssue(sk, lane.id, raw, adv); if (id) sk.laneIssueIds.push(id); }
-    }
-    for (const c of outlineChanges) addIssue(sk, integrationLane(sk), c, adv);
-    if (sk.failures.length) return { failed: sk.lanes.filter((l) => sk.failures.some(([id]) => id === l.id)).map((l) => failedText(`skeleton lane ${l.id} (${l.lens})`, sk.failures.find(([id]) => id === l.id)[1])).join("; ") };
-    sk.passCounts.push(openOf(sk).length);
-    return { blockers: blockersOf(sk).length };
-  },
-  // A revision pass routes the open issues: outline issues (and wiring ones without a wiring contract) to the outline writer.
-  route: (sk, { wiringInUse }) => {
-    const open = openOf(sk);
-    return {
-      startBlockers: blockersOf(sk).length,
-      toOutline: open.filter((i) => i.target === "outline" || i.target === "both" || (i.target === "wiring" && !wiringInUse)),
-      toWiring: wiringInUse ? open.filter((i) => i.target === "wiring" || i.target === "both") : [],
-    };
-  },
-  // Issues the flow adds (architect outline changes, new cross-plan edges), on the integration lane.
-  add: (sk, { issues = [] }, adv) => { for (const raw of issues) addIssue(sk, integrationLane(sk), raw, adv); return {}; },
-  // Each lane's own open issues, for its resolution check.
-  pending: (sk) => ({ byLane: Object.fromEntries(sk.lanes.map((l) => [l.id, openOf(sk).filter((i) => i.lane === l.id)])) }),
-  // The resolution checks' replies; a check that returned nothing judged none of its issues: a failed call, not a stalled skeleton.
-  resolve: (sk, { checks = [] }) => {
-    for (const c of checks) for (const res of c?.r?.result?.resolved ?? []) {
-      const i = sk.issues.find((x) => x.id === res.id);
-      if (i && i.lane === c.lane && i.state === "open") { i.state = "resolved"; i.resolution = res.evidence ?? ""; }
-    }
-    const un = checks.find((c) => c && (c.r?.result === null || c.r?.result === undefined));
-    if (un) {
-      const lane = sk.lanes.find((l) => l.id === un.lane);
-      return { unjudged: { reason: `skeleton resolution ${lane.id} (${lane.lens})${un.r?.reason ? `: ${un.r.reason}` : " returned nothing"}; open issues ${un.open.map((i) => i.id).join(", ")} not judged`, issues: un.open } };
-    }
-    sk.passCounts.push(openOf(sk).length);
-    return { blockers: blockersOf(sk).length, open: blockersOf(sk) };
-  },
-  // The end of the passes: the open blockers stop the gate; open warnings are carried into the result.
-  end: (sk) => ({ blockers: blockersOf(sk), passes: sk.passCounts.length, warnings: openOf(sk).map((w) => `skeleton ${w.id}${w.plan ? ` (${w.plan})` : ""}: ${w.description}`) }),
-  // OUTLINE-REVIEW.md and the review-metrics findings of a finished gate {status, reason, marker}.
-  report: (sk, { gate = {}, advisories = [], nn = "" }) => ({ text: renderReview(sk, gate, advisories, nn), findings: skeletonFindings(sk, gate, advisories) }),
-};
-export const SKELETON_OP_NAMES = Object.freeze(Object.keys(SKELETON_OPS));
-export const skeletonBook = (lanes) => ({ lanes: lanes.map(({ id, lens, text, model, effort, opts }) => ({ id, lens, text, model, effort, opts })), issues: [], seq: 0, passCounts: [], failures: [], laneIssueIds: [] });
-
-/** Flow verb `plan-skeleton <op>` {sk, ...} -> {sk, advisories, ...}. */
-export function planSkeleton(root, op, input = {}) {
-  const fn = Object.hasOwn(SKELETON_OPS, op) ? SKELETON_OPS[op] : null;
-  if (!fn) throw new Error(`unknown plan-skeleton op '${op}'; one of ${SKELETON_OP_NAMES.join(", ")}`);
-  const { sk: given, ...data } = input;
-  if (!isObj(given) || !Array.isArray(given.lanes) || !given.lanes.length || !Array.isArray(given.issues)) throw new Error("plan-skeleton needs sk {lanes, issues, ...}");
-  const sk = { seq: 0, passCounts: [], failures: [], laneIssueIds: [], ...structuredClone(given) };
-  const advisories = [];
-  const out = fn(sk, data, advisories);
-  return { sk, advisories, ...out };
-}
-
-// ---- threat-id ranges (kit feedback 115 F3): the outline's plan id is the assignment ----
-// Plan NN-MM (each numeric part padded to 2) may use only T-NN-MMxx: that prefix plus exactly two digits.
-// 05-10 (T-05-10 + 2 digits) and 05-100 (T-05-100 + 2 digits) do not share an id.
-const PLAN_REF = /^(\d+(?:\.\d+)?)-(\d+)$/;
-const pad2 = (s) => (/^\d+$/.test(s) && s.length < 2 ? s.padStart(2, "0") : s);
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-export function threatRangeOf(id) {
-  const base = String(id ?? "").split(/[/\\]/).pop().replace(/-PLAN\.md$/, "");
-  const m = PLAN_REF.exec(base);
-  if (!m) return null;
-  const prefix = `T-${pad2(m[1])}-${pad2(m[2])}`;
-  return { id: base, range: `${prefix}xx`, prefix, example: `${prefix}01`, pattern: `^${escRe(prefix)}\\d{2}$` };
-}
-export const threatRangesText = (refs) => (refs ?? []).map((r) => threatRangeOf(r)).filter(Boolean).map((r) => `${r.id} ${r.range}`).join(", ");
-const THREAT_ID = /\bT-\d+(?:\.\d+)?-\d+\b/g;
-export function threatFindings(plans) {
-  const out = [];
-  for (const p of plans ?? []) {
-    const range = threatRangeOf(p.id);
-    if (!range) continue;
-    const outside = [...new Set([...String(p.text ?? "").matchAll(THREAT_ID)].map((m) => m[0]))].filter((t) => !new RegExp(range.pattern).test(t));
-    if (!outside.length) continue;
-    out.push({ probe: "threat-id", plan: range.id, severity: "blocker", dimension: "threat-id", required_property: `threat ids inside ${range.range}`, description: `${range.id} uses threat id ${outside.join(", ")} outside its range ${range.range}`, fix_hint: `use only ids ${range.range} (for example ${range.example})` });
-  }
-  return out;
-}
-
-// ---- plan-probes: the checker's deterministic probes (GSDF-26) ----
+// ---- plan-probes: the checker's deterministic probes (GSDF-26, upstream step 10) ----
+// A probe that could not look (exit 69) is a carried warning (`unresolvable`): no revision can answer it, so it never counts.
 const PROBES = [["verify-command-paths", "warning"], ["verify-failure-directions", "warning"], ["owns", "blocker"]];
 export const PROBE_NAMES = Object.freeze(PROBES.map(([p]) => p));
-// Kit feedback 69: with reallocation the Files/plan lines are judged here, not by the checker agent: a plan at the blocker line is
-// a blocker whose only fix is a new allocation (outcome reallocate).
-function filesPerPlanProbes(owns, tracerExtraFiles) {
-  const lines = owns?.files_per_plan;
-  if (!lines) return [];
-  const out = [];
-  for (const p of owns.plans ?? []) {
-    const n = (p.files_modified ?? []).length;
-    const more = p.tracer ? tracerExtraFiles : 0;
-    if (n >= lines.blocker + more) out.push({ probe: "files-per-plan", plan: p.id, severity: "blocker", outcome: "reallocate", description: `${p.id} lists ${n} files in files_modified, blocker at ${lines.blocker + more}+ (its owned paths need a new allocation in the outline)` });
-    else if (n >= lines.warning + more) out.push({ probe: "files-per-plan", plan: p.id, severity: "warning", description: `${p.id} lists ${n} files in files_modified, warning at ${lines.warning + more}+` });
-  }
-  return out;
-}
-/** Flow verb `plan-probes` {runs: {<probe>: {code, json}}, filesPerPlan, tracerExtraFiles} -> {found}. */
-export function planProbes(root, { runs = {}, filesPerPlan = false, tracerExtraFiles, plans } = {}) {
+/** Flow verb `plan-probes` {runs: {<probe>: {code, json}}} -> {found}. */
+export function planProbes(root, { runs = {} } = {}) {
   const found = [];
   for (const [probe, defaultSev] of PROBES) {
     const r = runs[probe] ?? { code: 69, json: null };
-    if (r.code === 69) { found.push({ probe, severity: "warning", description: `${probe} could not look: ${r.json?.reason ?? r.json?.error ?? "exit 69"}` }); continue; }
+    if (r.code === 69) { found.push({ probe, dimension: probe, severity: "warning", unresolvable: true, description: `${probe} could not look: ${r.json?.reason ?? r.json?.error ?? "exit 69"}` }); continue; }
     const items = ["commands", "probes", "findings", "problems", "errors", "issues"].flatMap((k) => (Array.isArray(r.json?.[k]) ? r.json[k] : []));
     for (const it of items) {
       const sev = String(probe === "owns" ? "blocker" : it.severity ?? defaultSev).toLowerCase();
       if (["none", "ok", "info", ""].includes(sev)) continue;
       const description = typeof it === "string" ? it : it.detail ?? it.message ?? it.description ?? JSON.stringify(it);
-      found.push({ probe, plan: it.plan ?? null, severity: sev === "warning" ? "warning" : "blocker", description, ...(it.fix ? { fix: it.fix } : {}) });
+      found.push({ probe, dimension: probe, plan: it.plan ?? null, severity: sev === "warning" ? "warning" : "blocker", required_property: `${probe} probe passes`, description, ...(it.fix ? { fix: it.fix } : {}) });
     }
   }
-  if (filesPerPlan) found.push(...filesPerPlanProbes(runs.owns?.json, tracerExtraFiles));
-  // Kit feedback 115 F3: a plan's threat ids must be inside the range its plan id assigns.
-  if (Array.isArray(plans)) found.push(...threatFindings(plans.map((p) => ({ id: p?.id, text: typeof p?.text === "string" ? p.text : (p?.path ? read(root, p.path).text ?? "" : "") }))));
   return { found };
 }
 
-// ---- plan-linked (kit feedback 76): the plans a plan edit can affect ----
-// depends_on in both directions, manifest consumes edges in both directions, and plans whose write set (owns, files_modified)
-// holds an endpoint of the other's must_haves.key_links. `plans`: {<id>: {mustHaves, owns, written}} for every plan of the scope.
-export function planLinked(root, { ids = [], scope = [], index = [], manifest = [], plans = {} } = {}) {
-  if (!ids.length) return { linked: [] };
-  const linked = new Set();
-  for (const p of index) {
-    const deps = p.depends_on ?? [];
-    if (ids.includes(p.id)) deps.forEach((d) => linked.add(d));
-    else if (deps.some((d) => ids.includes(d))) linked.add(p.id);
+// ---- plan-round (upstream step 12): one checker round ----
+// Upstream counts BLOCKER + WARNING entries (an unknown severity is a BLOCKER); INFO entries are advisories. An issue that
+// forceProceed.issues names ({plan, dimension}) is accepted: taken out of the count and never sent to the planner (kit feedback 71).
+const dimensionOf = (i) => String(i.dimension || i.probe || "").trim().toLowerCase();
+const sevOf = (i) => { const s = String(i.severity ?? "").toLowerCase(); return s === "info" ? "info" : s === "warning" ? "warning" : "blocker"; };
+const keyOf = (scope, i) => (i.plan && (scope ?? []).includes(i.plan) ? i.plan : null);
+/** Flow verb `plan-round` {issues (the checker's), probes, scope, forced} -> {count, blockers, warnings, issues, advisories, carried, accepted}. */
+export function planRound(root, { issues = [], probes = [], scope = [], forced = null } = {}) {
+  const advisories = [];
+  const carried = [];
+  const accepted = [];
+  const counted = [];
+  for (const raw of [...issues, ...probes]) {
+    const i = { ...raw, severity: sevOf(raw) };
+    if (i.severity === "info") { advisories.push({ lane: i.probe ? "probe" : "checker", plan: i.plan ?? null, description: i.description }); continue; }
+    if (i.unresolvable) { carried.push(`${i.probe ?? "checker"}${i.plan ? ` (${i.plan})` : ""}: ${i.description}`); continue; }
+    const plan = keyOf(scope, i);
+    if (forced?.some((f) => f.plan === plan && f.dimension.trim().toLowerCase() === dimensionOf(i))) { accepted.push({ plan, dimension: dimensionOf(i), description: i.description ?? "" }); continue; }
+    counted.push(i);
   }
-  for (const m of manifest) {
-    const from = (m.consumes ?? []).map((c) => String(c.plan));
-    if (ids.includes(String(m.id))) from.forEach((x) => linked.add(x));
-    else if (from.some((x) => ids.includes(x))) linked.add(String(m.id));
-  }
-  const pathOf = (x) => String(x).replace(/^[A-Za-z][\w-]*:(?!\/\/)/, "").split(/[\s#]/)[0].replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
-  const under = (file, entry) => entry !== "" && (file === entry || file.startsWith(`${entry}/`));
-  const ends = new Map();
-  const sets = new Map();
-  for (const id of scope) {
-    const p = plans[id] ?? {};
-    ends.set(id, (p.mustHaves?.key_links ?? []).flatMap((l) => [l?.from, l?.to]).filter(Boolean).map(pathOf));
-    sets.set(id, [...(p.owns ?? []), ...(p.written ?? [])].map(pathOf));
-  }
-  const reaches = (from, to) => ends.get(from).some((e) => sets.get(to).some((s) => under(e, s)));
-  for (const id of ids) for (const other of scope) if (other !== id && (reaches(id, other) || reaches(other, id))) linked.add(other);
-  return { linked: scope.filter((id) => linked.has(id) && !ids.includes(id)) };
+  const blockers = counted.filter((i) => i.severity === "blocker").length;
+  return { count: counted.length, blockers, warnings: counted.length - blockers, issues: counted, advisories, carried, accepted };
 }
 
-// ---- plan-realloc-diff (kit feedback 69): what an outline reallocation changed ----
-// A plan changed when its manifest entry or its outline row changed; a named plan the writer left as it was is `unchanged`, and
-// `accept` is the forceProceed issues list that accepts its size.
-export function planReallocDiff(root, { before = {}, after = {}, named = [], planIds = [], sent = [] } = {}) {
-  const entryOf = (o, id) => JSON.stringify([(o.manifest?.plans ?? []).find((p) => String(p.id) === id) ?? null, (o.rows ?? []).find((r) => r.id === id) ?? null]);
-  const idsAfter = (after.rows ?? []).map((row) => row.id);
-  const changed = idsAfter.filter((id) => entryOf(before, id) !== entryOf(after, id));
-  const unchanged = named.filter((id) => idsAfter.includes(id) && !changed.includes(id));
-  const dim = (i) => String(i.dimension || i.probe || "").trim().toLowerCase();
-  const accept = [...new Map(sent.filter((i) => unchanged.includes(i.plan)).map((i) => [`${i.plan}\0${dim(i)}`, { plan: i.plan, dimension: dim(i) }])).values()];
-  return { idsAfter, changed, removed: planIds.filter((id) => !idsAfter.includes(id)), unchanged, accept };
+// ---- plan-force (upstream step 12 "Force proceed"): the loop stopped with `remaining` issues ----
+// forceProceed {reason} alone accepts every remaining issue (mode all); with issues it accepts only those it names, and a remaining
+// issue it does not name stops the run again (`uncovered`). `accepted`: the named issues the rounds met. The answer of a stop is the
+// forceProceed.issues list that would cover what is left.
+export function planForce(root, { remaining = [], accepted = [], force = null, scope = [] } = {}) {
+  const naming = (list) => [...new Map(list.map((i) => [`${i.plan}\0${i.dimension}`, i])).values()];
+  const left = remaining.map((i) => ({ plan: keyOf(scope, i), dimension: dimensionOf(i), description: i.description ?? "" }));
+  const answer = naming([...(force?.issues ?? []).map((f) => ({ plan: f.plan, dimension: f.dimension.trim().toLowerCase() })), ...left.map(({ plan, dimension }) => ({ plan, dimension }))]);
+  if (!force) return left.length ? { stop: "stuck", answer } : { passed: true };
+  if (left.length && force.issues) return { stop: "uncovered", answer, accepted };
+  const all = left.length > 0;
+  const unique = [...new Map([...accepted, ...left].map((x) => [`${x.plan}\0${x.dimension}\0${x.description}`, x])).values()];
+  if (!unique.length) return { passed: true };
+  const unused = (force.issues ?? []).filter((f) => !unique.some((x) => x.plan === f.plan && x.dimension === f.dimension.trim().toLowerCase()));
+  const lines = unique.map((x) => `${x.plan ?? "phase"}${x.dimension ? ` [${x.dimension}]` : ""}: ${x.description}`);
+  return { passed: true, override: { reason: force.reason, mode: all && !force.issues ? "all" : "issues", remaining: left, accepted: unique, ...(unused.length ? { unused } : {}) }, lines, warnAll: all && !force.issues };
 }
 
 // ---- plan-validation (kit feedback 70): what the validation strategy step means for the run ----
@@ -455,60 +246,4 @@ export function planValidation(root, { off = null, approvedResearch = null, stra
   };
 }
 
-// ---- plan-replan-keep (kit feedback 101 F3): what the owner's answer to a conflict about some plans keeps ----
-// `replanPlans` {plans, inputs}; `keys` {<name>: revisions key argv} for inputs, freeze, skeleton and plan:<id>; `checks`
-// {<name>: {code, changed, recorded}} their `revisions check` answers; `files`: the outline, manifest, wiring and research report.
-// The answer applies once: the inputs record is still the one the stop named. An input that changed since may be the owner's
-// answer (CONTEXT.md, a decision record), never the outline files, the research, a requirement, a role file, the roadmap or the
-// settings. Then inputs, freeze and every plan not named are recorded again; the named plans are planned again.
-export function planReplanKeep(root, { replanPlans = null, keys = {}, checks = {}, files = [] } = {}) {
-  const no = (why) => ({ keep: false, record: [], kept: [], log: `replanPlans not applied: ${why}; the run plans as without it` });
-  if (!replanPlans) return no("none given");
-  if (checks.inputs?.code === 0) return no("the inputs did not change since the stop");
-  if (checks.inputs?.recorded !== replanPlans.inputs) return no(`the inputs record is not the one the stop named (${replanPlans.inputs}): used already, or the outline was written again since`);
-  const denied = (label) => files.includes(label) || ["settings", "roadmap"].includes(label) || /^(requirement|harness):/.test(label) || /-PLAN\.md$/.test(label);
-  const answerOnly = (c) => c?.code === 1 && Array.isArray(c.changed) && c.changed.length > 0 && !c.changed.some(denied);
-  for (const k of ["inputs", "freeze"]) if (!answerOnly(checks[k])) return no(`the ${k} record changed in ${checks[k]?.changed?.join(", ") || "parts it cannot name"}, not only in the owner's answer`);
-  if (checks.skeleton?.code !== 0) return no("the skeleton review inputs changed");
-  // A plan key holds only the plan's own part, so a plan the answer does not touch checks unchanged and needs no new record.
-  const kept = Object.keys(keys).filter((k) => k.startsWith("plan:") && !replanPlans.plans.includes(k.slice(5)) && (checks[k]?.code === 0 || answerOnly(checks[k]))).map((k) => k.slice(5));
-  return { keep: true, record: [keys.inputs, keys.freeze, ...kept.filter((id) => checks[`plan:${id}`]?.code !== 0).map((id) => keys[`plan:${id}`])], kept, log: `replanPlans: the owner's answer to the conflict of ${replanPlans.plans.join(", ")} changed ${checks.inputs.changed.join(", ")}; the outline, its review and ${kept.length ? kept.join(", ") : "no other plan"} are kept, ${replanPlans.plans.join(", ")} planned again` };
-}
-
-// ---- plan-streams-end (O65, O67): the end of the streams flow once every review stream returned ----
-// `done`: the reviews of `ids` (the plans whose stream started), in that order. Answers the log lines, the streams report, the first
-// review that did not converge (`bad` {status, stop}) and the plan-review notes with their advisories and structure warnings. The
-// script adds its live dependents list to the report (the checker join fills it later).
-export function planStreamsEnd(root, { planIds = [], ids = [], done = [], planned = [], planReview = false } = {}) {
-  const reviewOf = new Map(ids.map((id, i) => [id, done[i]]));
-  const logs = [...reviewOf].map(([id, r]) => `plan stream ${id}: review ${r?.status ?? "failed"}${r?.cycles ? ` after ${r.cycles} cycles` : ""}`);
-  const flowReport = { planFlow: "streams", streams: planIds.map((id) => ({ plan: id, planned: planned.includes(id), review: reviewOf.get(id) ? reviewOf.get(id).status ?? "failed" : planReview ? "not started" : "off", cycles: reviewOf.get(id)?.cycles ?? 0, counts: reviewOf.get(id)?.counts ?? [] })) };
-  const b = ids.map((id) => reviewOf.get(id)).find((r) => r?.status !== "converged");
-  const bad = b ? { status: b.status ?? null, stop: { stage: "Plan review", plan: b.plan ?? null, reason: b.reason ?? "plan review did not converge", issues: b.issues ?? [], conflict: b.conflict ?? null, counts: b.counts ?? [] } } : null;
-  const notes = bad || !planReview ? [] : ids.flatMap((id) => reviewOf.get(id).issues ?? []);
-  return {
-    logs, flowReport, bad, notes: notes.map(({ plan, severity, description }) => ({ plan, severity, description })),
-    structure: bad || !planReview ? [] : done.flatMap((r) => r.structure ?? []), advisories: notes.map((x) => ({ lane: "plan-review", plan: x.plan ?? null, severity: x.severity, description: x.description })),
-  };
-}
-
-// ---- plan-checker-reply (GSDF-26): a checker reply's info issues are advisories, the others warnings or blockers ----
-export function planCheckerReply(root, { issues = [] } = {}) {
-  const sev = (i) => String(i.severity).toLowerCase();
-  return {
-    advisories: issues.filter((i) => sev(i) === "info").map((i) => ({ lane: "checker", plan: i.plan ?? null, description: i.description })),
-    findings: issues.filter((i) => sev(i) !== "info").map((i) => ({ ...i, severity: sev(i) === "warning" ? "warning" : "blocker" })),
-  };
-}
-
-// ---- plan-dependents (O67): the plans whose depends_on names a plan whose interface changed, with those providers ----
-export function planDependents(root, { index = [], changed = [], planIds = [] } = {}) {
-  const list = [];
-  for (const p of index) {
-    const from = (p.depends_on ?? []).filter((d) => changed.includes(d));
-    if (from.length && planIds.includes(p.id)) list.push([p.id, from]);
-  }
-  return { list, log: list.length ? `plan interfaces changed: ${changed.join(", ")}; checking ${list.map(([id]) => id).join(", ")}` : null };
-}
-
-export const PLAN_VERBS = Object.freeze(["plan-args", "plan-prompt", "plan-skeleton", "plan-probes", "plan-linked", "plan-realloc-diff", "plan-validation", "plan-replan-keep", "plan-streams-end", "plan-checker-reply", "plan-dependents"]);
+export const PLAN_VERBS = Object.freeze(["plan-args", "plan-prompt", "plan-probes", "plan-round", "plan-force", "plan-validation"]);

@@ -53,8 +53,6 @@ test("RF INTERFACES.md 4.3 classifies every gsd.* and adapter.* key exactly once
   assert.deepEqual([...policy].sort(), Object.keys(COMPOSITION_POLICIES).sort());
 });
 
-// The default composition's own argument check (F62) validates the value for gsd-plan.js; it picks no step.
-const ARG_CHECKS = { "gsd.skeleton_lanes": [".agents/harness/gsd/workflow-args.mjs"] };
 
 test("RF a composition policy is read by its default readers and by no kit module; a kit setting by some kit module", () => {
   for (const [key, { via, readers }] of Object.entries(COMPOSITION_POLICIES)) {
@@ -64,7 +62,7 @@ test("RF a composition policy is read by its default readers and by no kit modul
       const name = via === "script" ? new RegExp(`\\.${leaf(key)}\\b`) : new RegExp(`\`${key.replace(".", "\\.")}\``);
       assert.match(text, name, `${rel} reads ${key}`);
     }
-    const readers2 = kitModules.filter((m) => readsKey(m.code, key) && !ARG_CHECKS[key]?.includes(m.rel)).map((m) => m.rel);
+    const readers2 = kitModules.filter((m) => readsKey(m.code, key)).map((m) => m.rel);
     assert.deepEqual(readers2, [], `${key} is read by kit modules: it is a verb or invariant setting`);
   }
   for (const key of ALL_KEYS.filter((k) => !COMPOSITION_POLICIES[k])) {
@@ -72,12 +70,12 @@ test("RF a composition policy is read by its default readers and by no kit modul
   }
 });
 
-const SCRIPT_READS_FLOW = "const g = cfg.gsd;\nconst flowMode = args.planFlow ?? g.plan_flow;\n";
+const SCRIPT_READS_FLOW = "const g = cfg.gsd;\nconst review = args.planReview ?? g.plan_review;\n";
 
 test("RF compositionPolicyLines notes a set policy no workflow script names; ok when each is read; silent when none is set", () => {
   const p = makeTempProject({
     git: false,
-    overlay: { gsd: { plan_flow: "streams", map_mode: "per-focus" }, adapter: { startup_globs: ["lib/main.dart"] } },
+    overlay: { gsd: { plan_review: true, map_mode: "per-focus" }, adapter: { startup_globs: ["lib/main.dart"] } },
     files: { ".agents/workflows/gsd-plan.js": SCRIPT_READS_FLOW, ".agents/workflows/lib/x.mjs": "cfg.gsd.map_mode\n", ".claude/skills/gsd-verify/SKILL.md": "no globs here\n" },
   });
   const lines = compositionPolicyLines(p.root);
@@ -93,7 +91,7 @@ test("RF compositionPolicyLines notes a set policy no workflow script names; ok 
 });
 
 test("RF ph doctor prints the composition policy note as a note (exit unaffected) and skips it on a broken overlay", async () => {
-  const s = setup({ overlay: { gsd: { checker_recheck: "incremental" } }, files: { ".agents/workflows/gsd-plan.js": SCRIPT_READS_FLOW } });
+  const s = setup({ overlay: { gsd: { max_check_iterations: 2 } }, files: { ".agents/workflows/gsd-plan.js": SCRIPT_READS_FLOW } });
   const run = async () => {
     const { cfg, error } = loadConfigLenient(s.root);
     const out = [];
@@ -106,7 +104,7 @@ test("RF ph doctor prints the composition policy note as a note (exit unaffected
     return { code, out };
   };
   const r = await run();
-  assert.ok(r.out.some((l) => l.startsWith("note composition policy gsd.checker_recheck: set in .agents/harness.config.json")), r.out.join("\n"));
+  assert.ok(r.out.some((l) => l.startsWith("note composition policy gsd.max_check_iterations: set in .agents/harness.config.json")), r.out.join("\n"));
   assert.equal(r.out.some((l) => l.startsWith("problem composition")), false);
   fs.writeFileSync(path.join(s.root, ".agents", "harness.config.json"), "{broken");
   const broken = await run();

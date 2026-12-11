@@ -136,16 +136,6 @@ test("P74 checker: two plans of one wave owning overlapping globs still collide"
   assert.ok(r.kinds.some((k) => k.startsWith("overlapping-owns")), r.kinds.join());
 });
 
-test("P74 outline check: an owns glob with an unpaired brace in the manifest is an error", async () => {
-  const outline = `# Outline\n\n| Requirements | Plan ID | Wave | Objective | Depends on |\n|---|---|---|---|---|\n| CORE-01 | \`01-01\` | 1 | do | none |\n\n<!-- OUTLINE COMPLETE -->\n`;
-  const manifest = (owns) => JSON.stringify({ phase: "01", plans: [{ id: "01-01", owns, requirements: ["CORE-01"], produces: [], consumes: [], tracer: { is: false }, verify: [] }] });
-  const run = async (owns) => (await gsd(project({ files: { [`${P1}/01-PLAN-OUTLINE.md`]: outline, [`${P1}/01-PLAN-OUTLINE.manifest.json`]: manifest(owns) } }), ["outline", "check", "1"])).json;
-  const bad = await run(["Path:lib/{a,b.dart"]);
-  assert.ok((bad.errors ?? []).some((e) => /unbalanced/.test(e)), JSON.stringify(bad));
-  const good = await run(["Path:lib/i18n/strings*.g.dart"]);
-  assert.ok(!(good.errors ?? []).some((e) => /owns/.test(e)), JSON.stringify(good));
-});
-
 test("P74 the planner overlay names how to own generator output", () => {
   const overlay = fs.readFileSync(path.join(SHIP_DIR, ".agents/gsd/overlays/gsd-planner.md"), "utf8");
   assert.match(overlay, /Owns is a path, a directory or a glob/);

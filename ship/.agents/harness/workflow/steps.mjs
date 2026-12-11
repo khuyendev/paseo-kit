@@ -320,29 +320,6 @@ export function executeSteps(kit, run) {
     }
     return null;
   }
-  // The gap wave cap (GSDF-30, D-73, kit feedback W14): counted only once the wave reaches its gate or commits.
-  // A halt before either leaves the flag clear, so a rerun with the same args continues it, like a normal wave.
-  // The run that counted it may resume it; a different run is refused.
-  let gapMarked = false;
-  async function gapCap() {
-    const at = await gsd(["attempt", "show", phaseDir, "--kind", "gap"]);
-    if (at.code !== 0) return result("refused", { reason: "no gap attempt record; plan the gaps first" });
-    const prior = at.json.result ?? {};
-    if (prior.waveExecuted && prior.waveRunId !== runId) return owner("Gaps", "the gap wave of this phase already executed; gap closure is capped at one wave", { answer: ANSWER.workflow("gsd-verify again, or plan the leftovers as a new phase"), options: ["verify again", "plan the leftovers as a new phase"] });
-    if (prior.waveExecuted) { gapMarked = true; log(`resuming the gap wave started by this run (${runId})`); }
-    return null;
-  }
-  async function markGapExecuted(why) {
-    if (!a.gapsOnly || gapMarked) return;
-    const at = await gsd(["attempt", "show", phaseDir, "--kind", "gap"]);
-    if (at.code !== 0) throw new Error(`gap attempt could not be marked (${why}): ${at.json?.error ?? at.code}`);
-    const prior = at.json.result ?? {};
-    if (prior.waveExecuted) { gapMarked = true; return; }
-    const rec = await gsd(["attempt", "record", phaseDir, "--kind", "gap"], { runId: at.json.runId, inputDigest: at.json.inputDigest, before: at.json.before, done: true, result: { ...prior, waveExecuted: true, waveRunId: runId, waveReached: why } });
-    if (rec.code !== 0) throw new Error(`gap attempt could not be marked (${why}): ${rec.json?.error ?? rec.code}`);
-    gapMarked = true;
-    log(`gap wave counted as executed (${why})`);
-  }
   // CR-GSF-03: an executor worktree starts from HEAD; uncommitted planning inputs are read from the main checkout. Then the
   // test command the gate runs.
   let mainRoot = null;
@@ -612,7 +589,7 @@ export function executeSteps(kit, run) {
   // ---- green gate and bounded verify-fix rounds (GSDF-44, GSDF-49..52) ----
   // extra (graph schedule): {suite: false} runs only the plans' obligations; obligations, a Set of plan ids, runs only those
   // plans' obligations with the suite; context names other open plans, so a failure in their files is theirs.
-  const runGate = (waveId, tasks, extra) => aloneOnTree(async () => { await markGapExecuted("gate"); return gateNow(waveId, tasks, extra); });
+  const runGate = (waveId, tasks, extra) => aloneOnTree(() => gateNow(waveId, tasks, extra));
   async function gateNow(waveId, tasks, { suite = true, obligations = null, context = [] } = {}) {
     const r = await flow(["gate", phaseDir], { waveId, plans: tasks.map((t) => ({ id: t.plan, owns: t.owns ?? [], verify: !obligations || obligations.has(t.plan) ? t.verify ?? [] : [] })), testArgv, ...(suite ? {} : { suite: false }), ...(context.length ? { context: context.map((t) => ({ id: t.plan, owns: t.owns ?? [] })) } : {}) });
     if (!r.json || r.json.status === "error") return { green: false, failureCount: 1, failures: [{ step: "gate", excerpt: r.json?.error ?? "gate failed to run" }], byPlan: {}, unplaced: [], blockedBy: {} };
@@ -1222,7 +1199,6 @@ export function executeSteps(kit, run) {
   // commits.json, the plans recorded committed, their landed worktrees discarded.
   async function commitWaves(list, verify, evidence) {
     phase("Commit");
-    await markGapExecuted("commit");
     const requestStop = await settleRequests(list);
     if (requestStop) return { stop: requestStop };
     const pf = await planFiles(list.flatMap((d) => d.tasks));
@@ -1403,7 +1379,7 @@ export function executeSteps(kit, run) {
     // agent calls and their parts
     call, digestOf, failureText, fixerOpts, classify, integrationPrompt,
     // preconditions
-    lock, unlock, scanHandEdits, antiPatterns, load, switchBranch, baseline, takeOwnerAnswers, resumeGate, gapCap, executionInputs,
+    lock, unlock, scanHandEdits, antiPatterns, load, switchBranch, baseline, takeOwnerAnswers, resumeGate, executionInputs,
     // the main tree
     aloneOnTree, writeTree,
     // executors

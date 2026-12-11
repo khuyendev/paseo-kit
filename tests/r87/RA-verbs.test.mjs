@@ -71,7 +71,7 @@ test("RA a script without the shared helpers is not scanned (another flow() is n
 test("RA every shipped composition calls only kit verbs", () => {
   const r = checkCompositionVerbs(SHIP_DIR);
   // THIN stage 3: the verb calls of gsd-execute's shared steps moved into the kit step library (harness/workflow/steps.mjs).
-  assert.ok(r.scripts >= 9 && r.calls > 150, JSON.stringify(r));
+  assert.ok(r.scripts >= 9 && r.calls > 120, JSON.stringify(r)); // gsd-plan follows upstream plan-phase with one planner (owner 2026-12-11): fewer verb calls
   assert.deepEqual(r.problems, []);
 });
 

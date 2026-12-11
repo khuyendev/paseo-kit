@@ -159,50 +159,6 @@ test("GSDC-23 check owns: overlapping owns, shared files by glob and by predicat
 const outline = (rows, marker = true) => `# Outline\n\n| Requirements | Plan ID | Wave | Objective | Depends on |\n|---|---|---|---|---|\n${rows.map((r) => `| ${r.reqs ?? "CORE-01"} | \`${r.id}\` | ${r.wave ?? 1} | ${r.obj ?? "do"} | ${r.deps ?? "none"} |`).join("\n")}\n\n${marker ? "## OUTLINE COMPLETE\n" : ""}`;
 const manifest = (plans) => JSON.stringify({ phase: "01", plans: plans.map((p) => ({ owns: [`Path:src/${p.id}/`], requirements: p.reqs ?? ["CORE-01"], produces: [], consumes: [], tracer: { is: false }, verify: [], ...p })) });
 
-test("GSDC-24 outline parse: reordered columns, backticked ids, completion marker", async () => {
-  const p = project({ files: { [`${P1}/01-PLAN-OUTLINE.md`]: outline([{ id: "01-01", deps: "none" }, { id: "01-02", wave: 2, deps: "01-01", reqs: "CORE-01, CORE-02" }]), [`${P1}/01-PLAN-OUTLINE.manifest.json`]: "{bad" } });
-  const r = (await gsd(p, ["outline", "parse", "1"])).json;
-  assert.equal(r.complete, true);
-  assert.deepEqual(r.rows[1], { id: "01-02", objective: "do", wave: 2, depends_on: ["01-01"], requirements: ["CORE-01", "CORE-02"] });
-  assert.match(r.manifestError, /not valid JSON/);
-  p.write(`${P1}/01-PLAN-OUTLINE.md`, outline([{ id: "01-01" }], false));
-  assert.equal((await gsd(p, ["outline", "parse", "1"])).json.complete, false);
-  assert.equal((await gsd(p, ["outline", "parse", "2"])).code, 66);
-});
-
-test("GSDC-25 outline check: error classes, plan limits, tracer rules, needsWiring", async () => {
-  const check = async (rows, plans, args = []) => {
-    const p = project({ files: { [`${P1}/01-PLAN-OUTLINE.md`]: outline(rows), [`${P1}/01-PLAN-OUTLINE.manifest.json`]: manifest(plans) } });
-    return (await gsd(p, ["outline", "check", "1", ...args])).json;
-  };
-  const rows = [{ id: "01-01", reqs: "CORE-01" }, { id: "01-02", wave: 2, deps: "01-01", reqs: "CORE-02" }];
-  const plans = [{ id: "01-01", tracer: { is: true, outcome: "core runs end to end" } }, { id: "01-02", reqs: ["CORE-02"], consumes: [{ plan: "01-01", symbol: "start" }] }];
-  const good = await check(rows, [{ ...plans[0], produces: [{ symbol: "start", kind: "fn", header: "src/a.js" }] }, plans[1]]);
-  assert.equal(good.passed, true, good.errors.join("\n"));
-  assert.equal(good.needsWiring, true);
-  assert.equal((await check(rows, plans, ["--tracer", "false"])).warnings.some((w) => w.includes("not in 01-01 produces")), true);
-  const errorOf = async (r, m, args) => (await check(r, m, args)).errors;
-  assert.ok((await errorOf([...rows, { id: "01-02" }], plans)).includes("duplicate plan id 01-02"));
-  assert.ok((await errorOf([{ id: "1-1" }, rows[1]], plans)).some((e) => e.startsWith("malformed plan id 1-1")));
-  assert.ok((await errorOf([{ ...rows[0], obj: "" }, rows[1]], plans)).includes("01-01: empty objective"));
-  assert.ok((await errorOf([rows[0], { ...rows[1], deps: "01-09" }], plans)).includes("01-02: depends on unknown plan 01-09"));
-  assert.ok((await errorOf([rows[0], { ...rows[1], wave: 1 }], plans)).includes("01-02: depends on 01-01 in the same or a later wave"));
-  assert.ok((await errorOf([rows[0]], [plans[0]])).includes("ROADMAP requirement CORE-02 is assigned to no plan"));
-  assert.ok((await errorOf(rows, [plans[0]])).includes("manifest has no entry for 01-02"));
-  assert.ok((await errorOf(rows, [plans[0], { ...plans[1], owns: [] }])).includes("01-02: empty owns"));
-  assert.ok((await errorOf(rows, [plans[0], { ...plans[1], consumes: [{ plan: "01-07", symbol: "x" }] }])).includes("01-02: consumes from unknown plan 01-07"));
-  assert.ok((await errorOf([rows[0], { id: "01-02", reqs: "CORE-02" }], [plans[0], { ...plans[1], owns: ["Path:src/01-01/x.js"], consumes: [] }])).some((e) => e.includes("overlapping owns")));
-  assert.ok((await errorOf(rows, [{ ...plans[0], tracer: { is: false } }, plans[1]])).includes("tracer mode: no manifest plan has tracer.is"));
-  assert.ok((await errorOf(rows, [{ ...plans[0], tracer: { is: true } }, plans[1]])).includes("01-01: tracer plan lacks tracer.outcome"));
-  const many = Array.from({ length: 13 }, (_, i) => ({ id: `01-${String(i + 1).padStart(2, "0")}`, reqs: "CORE-01, CORE-02" }));
-  const manyPlans = many.map((r, i) => ({ id: r.id, reqs: ["CORE-01", "CORE-02"], ...(i === 0 ? { tracer: { is: true, outcome: "o" } } : {}) }));
-  assert.ok((await errorOf(many, manyPlans)).includes("13 plans > plans_per_phase 12"));
-  assert.equal((await check(many, manyPlans, ["--plans-per-phase", "15"])).passed, true);
-  const fiveWaves = Array.from({ length: 5 }, (_, i) => ({ id: `01-0${i + 1}`, wave: i + 1, deps: i ? `01-0${i}` : "none", reqs: "CORE-01, CORE-02" }));
-  const fivePlans = fiveWaves.map((r, i) => ({ id: r.id, reqs: ["CORE-01", "CORE-02"], ...(i === 0 ? { tracer: { is: true, outcome: "o" } } : {}) }));
-  assert.ok((await errorOf(fiveWaves, fivePlans)).includes("5 waves > waves_per_phase 4"));
-});
-
 test("GSDC-26 waves: a gap subset may depend on executed plans; same-wave file overlap fails", async () => {
   const files = { [`${P1}/01-01-PLAN.md`]: plan(), [`${P1}/01-02-PLAN.md`]: plan({ id: "02", wave: 2, depends: "[01-01]", files: "[src/c.js]", owns: '["Path:src/c.js"]' }), [`${P1}/01-03-PLAN.md`]: plan({ id: "03", wave: 2, depends: "[01-01]", files: "[src/c.js]", owns: '["Path:src/d.js"]' }) };
   const p = project({ files });

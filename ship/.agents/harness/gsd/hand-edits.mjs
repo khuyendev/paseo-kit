@@ -25,12 +25,11 @@ import { FIXED_KEYS, changedParts, keyParts, readRevisions } from "./revisions.m
 const NOTE_MAX = 300;
 // Files the flow writes for a phase: the plans and the planning artifacts its revisions keys cover. Owner inputs (CONTEXT,
 // PROJECT, requirements, role text, the ROADMAP section) and settings are not hand fixes of the kit's output.
-const ARTIFACT = /-(?:PLAN|PLAN-OUTLINE|WIRING|RESEARCH)\.md$|-PLAN-OUTLINE\.manifest\.json$|-SKELETON-LANES\.json$/;
+const ARTIFACT = /-(?:PLAN|RESEARCH)\.md$/;
 const flowWritten = (g, phase, label) => label.startsWith(`${rel(g.codeRoot, phase.dir)}/`) && ARTIFACT.test(label);
 const kindOf = (label) => (/-PLAN\.md$/.test(label) ? "plan" : "artifact");
-const KEY_ORDER = ["inputs", "freeze", "skeleton", "plans", "checked", "handoff", "research"];
-// Which key names a changed file: a plan file belongs to its `plan:<id>` key before `checked` and the rest, any other artifact to the
-// fixed keys before the plan keys (every plan key also covers the outline).
+const KEY_ORDER = ["plans", "checked", "handoff", "research"];
+// Which key names a changed file: the fixed keys in KEY_ORDER (a `plan:<id>` key of an older kit's record ranks first for its plan).
 const keyRank = (key, label) => ((key.startsWith("plan:") ? kindOf(label) === "plan" : kindOf(label) !== "plan") ? 0 : 1) * 100 + (key.startsWith("plan:") ? 0 : 1 + Math.max(0, KEY_ORDER.indexOf(key)));
 const open = (e) => !CATEGORIES.includes(e.category);
 
@@ -191,7 +190,7 @@ function phaseRuns(g, phase) {
 // returns null: a generator output (adapter.ownership.regenerated); an owned file holding what a flow commit committed; an
 // artifact holding what a revisions record holds; with `before` (a logged entry's time) only a commit or record made by then
 // counts, since a later flow commit takes in whatever edit the tree held. `run(label)`: the file was last written inside a
-// workflow run of this phase (what an agent or verb of a run wrote when the run stopped before its commit or record: an outline
+// workflow run of this phase (what an agent or verb of a run wrote when the run stopped before its commit or record: a plan
 // revision, a fixer's answer to a request); a hand edit made while a run of the phase is live counts as the run's.
 function flowEvidence(g, phase, labels) {
   const generated = g.cfg.adapter?.ownership?.regenerated ?? [];
@@ -206,7 +205,7 @@ function flowEvidence(g, phase, labels) {
       return hit ? `commit ${hit.sha.slice(0, 7)}` : null;
     }
     // Without `before`: the newest record covering the artifact holds it (an older key that still differs is only stale, e.g. a
-    // plan key recorded before an outline revision).
+    // checked key recorded before a plan revision).
     const holding = records.filter(([, r]) => Object.hasOwn(r.parts, label) && (before === null || Date.parse(r.at) <= before));
     const newest = holding.reduce((m, [, r]) => (String(r.at) > m ? String(r.at) : m), "");
     const hit = holding.find(([, r]) => (before !== null || String(r.at) === newest) && r.parts[label] === digest);

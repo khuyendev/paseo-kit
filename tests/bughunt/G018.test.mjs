@@ -21,12 +21,6 @@ test("G018 plan checker: the prompt asks for required_property and an issue with
   assert.deepEqual(parseReply(JSON.stringify(bound), checker.opts.schema).errors, []);
 });
 
-test("G018 skeleton lanes share the issue contract: a lane issue without required_property fails its schema too", async () => {
-  const r = await plan(makeWorld());
-  const lane = r.calls.find((c) => c.opts.label === "skeleton-L1");
-  assert.ok(parseReply(JSON.stringify({ issues: [{ severity: "blocker", description: "x" }] }), lane.opts.schema).errors.some((e) => /required_property/.test(e)));
-});
-
 test("G018 quick checker: the same contract, its prompt asks for required_property", async () => {
   // --full plans on the owner's decisions, so it needs an existing CONTEXT file (G104).
   const w = makeWorld({ files: { ".planning/ROADMAP.md": "# R\n", ".planning/quick-context.md": "<decisions>\n- **D-01:** keep it small\n</decisions>\n" } });

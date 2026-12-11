@@ -77,11 +77,3 @@ test("GSDF-18 an object result.json carries the run's roles; a roles key the scr
   const [own] = fs.readdirSync(runsDir).filter((d) => d !== id);
   assert.equal(JSON.parse(fs.readFileSync(path.join(runsDir, own, "result.json"), "utf8")).roles, "mine");
 });
-
-test("GSDF-21 the outline review table names each lane's resolved model and effort, lane by lane", async () => {
-  const w = makeWorld();
-  await runScript("gsd-plan", { root: w.root, args: { phaseDir: PHASE_DIR, skeletonLanes: [{ lens: "fidelity" }, { lens: "integration", model: "p/lane-b", effort: "high" }] }, gsd: w.gsd, agent: plannerResponder(w) });
-  const review = w.read(`${PHASE_DIR}/01-OUTLINE-REVIEW.md`);
-  assert.match(review, /\| L1 \| fidelity \| host\/default \| agent default \|/);
-  assert.match(review, /\| L2 \| integration \| p\/lane-b \| high \|/);
-});

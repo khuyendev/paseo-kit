@@ -303,7 +303,7 @@ function identityProblem(codeRoot, p) {
 // Files/plan lines of the checker (gsd-plan-checker.md: warning 10, blocker 15). A phase whose plans list more files
 // than plans_per_phase can hold under those lines gets lines one above the average plan, so the cap stays satisfiable.
 // Kit feedback 69: gsd.files_per_plan {warning, blocker} sets the lines exactly (no average rule); the checker prompt, the file
-// probe and `outline check` (which counts owns paths instead of files_modified) all read them from here.
+// probe read them from here.
 const FILES_PER_PLAN = { warning: 10, blocker: 15 };
 export function filesPerPlanLines(g, plans, plansPerPhase = g.cfg.gsd.plan_limits.plans_per_phase) {
   const set = g.cfg.gsd.files_per_plan;
@@ -312,7 +312,7 @@ export function filesPerPlanLines(g, plans, plansPerPhase = g.cfg.gsd.plan_limit
   return { warning: Math.max(FILES_PER_PLAN.warning, average + 1), blocker: Math.max(FILES_PER_PLAN.blocker, average + 1) };
 }
 
-// Same-wave overlap of owns or files_modified (also used by waves and outline check).
+// Same-wave overlap of owns or files_modified (also used by waves and the handoff).
 export function waveOverlaps(plans, ownedOf) {
   const problems = [];
   const byWave = new Map();

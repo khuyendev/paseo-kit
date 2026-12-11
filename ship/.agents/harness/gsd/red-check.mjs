@@ -31,17 +31,8 @@ function planIsTdd(plan) {
   return (plan.tasks ?? []).some((t) => /\btdd\s*=\s*"true"/i.test(t.attrs ?? ""));
 }
 
-function manifestOf(phase) {
-  try {
-    return readJsonIf(path.join(phase.dir, `${phase.padded}-PLAN-OUTLINE.manifest.json`), null);
-  } catch {
-    return null;
-  }
-}
-
-function ownsFile(cfg, plan, file, manifest) {
-  const extra = (manifest?.plans ?? []).filter((p) => String(p?.id) === plan.id).flatMap((p) => p.owns ?? []);
-  for (const entry of [...(plan.owns ?? []), ...extra.map(String)]) {
+function ownsFile(cfg, plan, file) {
+  for (const entry of plan.owns ?? []) {
     const glob = ownsGlob(cfg, entry);
     if (glob && (file === glob || matchesGlob(file, glob))) return true;
     const raw = String(entry).replace(/\\/g, "/").replace(/^\.\//, "");
@@ -52,10 +43,10 @@ function ownsFile(cfg, plan, file, manifest) {
 
 // A green file is a gap for the tdd plan that owns it. Unowned, it is a gap for every tdd plan of the
 // scope: the phase added a test that does not fail on the old code. A file another plan owns is not.
-function gapPlans(cfg, plans, file, manifest) {
+function gapPlans(cfg, plans, file) {
   const tdd = plans.filter(planIsTdd);
   if (!tdd.length) return [];
-  const owners = plans.filter((p) => ownsFile(cfg, p, file, manifest));
+  const owners = plans.filter((p) => ownsFile(cfg, p, file));
   if (owners.length) return owners.filter(planIsTdd);
   const named = tdd.filter((p) => (p.filesModified ?? []).includes(file));
   return named.length ? named : tdd;
@@ -184,7 +175,7 @@ function skip(phase, reason) {
   return done({ status: "skipped", reason });
 }
 
-async function runFiles(g, phase, { baseline, head, files, plans, manifest }) {
+async function runFiles(g, phase, { baseline, head, files, plans }) {
   const { cfg, codeRoot: root } = g;
   const { argv: command } = testCommandOf(cfg);
   if (!command?.length) return writeReceipt(root, phase, { status: "unavailable", reason: "tests not configured (adapter.commands.test)", baseline, head, files: [], gaps: [] });
@@ -224,7 +215,7 @@ async function runFiles(g, phase, { baseline, head, files, plans, manifest }) {
           outcome: !r.timedOut && r.code === 0 ? "green" : "red",
           exitCode: r.timedOut ? 124 : r.code,
           failedToLoad,
-          plans: plans.filter((p) => ownsFile(cfg, p, file, manifest)).map((p) => p.id),
+          plans: plans.filter((p) => ownsFile(cfg, p, file)).map((p) => p.id),
           summary: failureSummary(text),
           command: argv,
         });
@@ -240,7 +231,7 @@ async function runFiles(g, phase, { baseline, head, files, plans, manifest }) {
   const gaps = [];
   for (const row of rows) {
     if (row.outcome !== "green") continue;
-    for (const plan of gapPlans(cfg, plans, row.file, manifest)) gaps.push({ plan: plan.id, file: row.file, reason: GAP_REASON });
+    for (const plan of gapPlans(cfg, plans, row.file)) gaps.push({ plan: plan.id, file: row.file, reason: GAP_REASON });
   }
   return writeReceipt(root, phase, {
     status: "recorded",
@@ -273,9 +264,8 @@ export async function redCheck(g, ref, opts = {}) {
   const isTest = (file) => isTestFile(file, g.cfg.adapter.checks ?? {});
   const changed = changedTests(g.codeRoot, head, isTest);
   if (changed.error) return writeReceipt(g.codeRoot, phase, { status: "unavailable", reason: changed.error, baseline: head, head: headOf(g.codeRoot), files: [], gaps: [] });
-  const manifest = manifestOf(phase);
   if (!changed.files.length) {
     return writeReceipt(g.codeRoot, phase, { status: "recorded", reason: "no test file added or changed since the execute baseline", baseline: head, head: headOf(g.codeRoot), files: [], gaps: [] });
   }
-  return runFiles(g, phase, { baseline: head, head: headOf(g.codeRoot), files: changed.files, plans, manifest });
+  return runFiles(g, phase, { baseline: head, head: headOf(g.codeRoot), files: changed.files, plans });
 }

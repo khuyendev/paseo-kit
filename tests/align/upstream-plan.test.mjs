@@ -1,88 +1,57 @@
-// Upstream alignment of gsd-plan (owner, 2026-10-25): upstream chunked planning keeps a written plan on a rerun and lets the
-// planner set the files its plan changes (files_modified, disjoint only within a wave). A plan key holds the plan's own outline
-// row and manifest entry, the decisions naming it and its file; a planner's added owns need no owner answer.
+// Upstream alignment of gsd-plan (owner 2026-12-11: "bỏ các cơ chế lập plan riêng của kit so với upstream luôn"): gsd-plan
+// follows upstream plan-phase. One gsd-planner writes every plan of the phase and revises them for the checker; there is no
+// outline, skeleton review, wiring stage, per-plan planner, re-plan mark, reallocation or phase lease. The revisions keys are
+// research, plans, checked and handoff; the owner's decisions are planning inputs of the plans key.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { gsd, P1, plan as planFile, project } from "../gsd-core/fixture.mjs";
-import { runScript } from "../gsd-flows/host.mjs";
-import { makeWorld, PHASE_DIR, plannerResponder } from "../gsd-flows/world.mjs";
-
-const plan = (w, args = {}) => runScript("gsd-plan", { root: w.root, args: { phaseDir: PHASE_DIR, ...args }, gsd: w.gsd, agent: plannerResponder(w) });
+import { COMMAND_NAMES } from "../../ship/.agents/workflows/lib/gsd-flow.mjs";
+import { GSD_ROLES, loadKitConfig } from "../../ship/.agents/harness/config.mjs";
+import { verbHandlers } from "../../ship/.agents/harness/gsd/verbs.mjs";
+import { SHIP_DIR } from "../helpers/temp.mjs";
 
 const CONTEXT = "# Context\n\n<decisions>\n- **D-01:** keep it small\n</decisions>\n";
-const outline = (objective = "core") => `| Plan ID | Objective | Wave | Depends | Requirements |\n| --- | --- | --- | --- | --- |\n| 01-01 | ${objective} | 1 | - | CORE-01 |\n| 01-02 | stop | 2 | 01-01 | CORE-02 |\n\n## OUTLINE COMPLETE\n`;
-const manifest = (bOwns = ["Path:src/b.js"]) => JSON.stringify({ phase: "1", plans: [{ id: "01-01", owns: ["Path:src/a.js"], requirements: ["CORE-01"], produces: [{ symbol: "Core.run", kind: "method", file: "src/a.js", signature: "void run()" }], consumes: [] }, { id: "01-02", owns: bOwns, requirements: ["CORE-02"], produces: [], consumes: [] }] });
 const world = () => project({ files: {
   [`${P1}/01-CONTEXT.md`]: CONTEXT,
-  [`${P1}/01-PLAN-OUTLINE.md`]: outline(),
-  [`${P1}/01-PLAN-OUTLINE.manifest.json`]: manifest(),
-  [`${P1}/01-01-PLAN.md`]: planFile({ id: "01", files: "[src/a.js, src/extra.js]", owns: "[\"Path:src/a.js\", \"Path:src/extra.js\"]" }),
+  [`${P1}/01-01-PLAN.md`]: planFile({ id: "01", files: "[src/a.js]", owns: "[\"Path:src/a.js\"]" }),
   [`${P1}/01-02-PLAN.md`]: planFile({ id: "02", wave: 2, depends: "[01-01]", files: "[src/b.js]", owns: "[\"Path:src/b.js\"]", reqs: "[CORE-02]" }),
 } });
-const check = async (p, key) => { const c = await gsd(p, ["revisions", "check", "1", key, "--settings", "S"]); return c.code === 0 ? "same" : c.json.changed; };
 
-test("a plan key holds through a CONTEXT edit, an outline decision and another plan's row; its own row, entry or file changes it", async () => {
+test("the plans key holds the plan files and their inputs: a CONTEXT edit, a decision or a plan edit changes it", async () => {
   const p = world();
-  for (const k of ["plan:01-01", "plan:01-02"]) assert.equal((await gsd(p, ["revisions", "record", "1", k, "--settings", "S"])).code, 0, k);
+  assert.equal((await gsd(p, ["revisions", "record", "1", "plans", "--settings", "S"])).code, 0);
+  assert.equal((await gsd(p, ["revisions", "check", "1", "plans", "--settings", "S"])).code, 0);
+  await gsd(p, ["decide", "1", "--text", "the cache moves to phase 5"]);
+  assert.deepEqual((await gsd(p, ["revisions", "check", "1", "plans", "--settings", "S"])).json.changed, ["decisions"]);
+  await gsd(p, ["revisions", "record", "1", "plans", "--settings", "S"]);
+  p.write(`${P1}/01-02-PLAN.md`, `${fs.readFileSync(path.join(p.root, P1, "01-02-PLAN.md"), "utf8")}\n`);
+  assert.deepEqual((await gsd(p, ["revisions", "check", "1", "plans", "--settings", "S"])).json.changed, [`${P1}/01-02-PLAN.md`]);
   p.write(`${P1}/01-CONTEXT.md`, CONTEXT.replace("small", "smaller"));
-  await gsd(p, ["decide", "1", "--outline", "--text", "the cache moves to phase 5"]);
-  p.write(`${P1}/01-PLAN-OUTLINE.manifest.json`, manifest(["Path:src/b.js", "Path:src/c.js"]));
-  assert.equal(await check(p, "plan:01-01"), "same", "CONTEXT, an outline decision and 01-02's entry are no part of 01-01's key");
-  assert.deepEqual(await check(p, "plan:01-02"), ["entry:01-02"]);
-  p.write(`${P1}/01-PLAN-OUTLINE.md`, outline("core and its cli"));
-  assert.deepEqual(await check(p, "plan:01-01"), ["entry:01-01"]);
-  assert.deepEqual(await check(p, "plan:01-02"), ["entry:01-02"], "01-02's row did not change; its entry did above");
-  // A setting other than the planning limits is the workflow's, not the key's: the same digest keeps the plan.
-  assert.deepEqual((await gsd(p, ["revisions", "check", "1", "plan:01-02", "--settings", "T"])).json.changed, ["entry:01-02", "settings"]);
+  assert.ok((await gsd(p, ["revisions", "check", "1", "plans", "--settings", "S"])).json.changed.includes(`${P1}/01-CONTEXT.md`));
+  for (const key of ["inputs", "freeze", "skeleton", "plan:01-01", "checkedbody"]) assert.notEqual((await gsd(p, ["revisions", "hash", "1", key])).code, 0, `${key} is no revisions key`);
 });
 
-test("a plan record of the previous kit holds while its plan, the outline and the manifest are as recorded, and is reported legacy", async () => {
+test("ph gsd decide takes no --outline and needs no scope; --plans only names the plans it concerns", async () => {
   const p = world();
-  assert.equal((await gsd(p, ["revisions", "record", "1", "freeze", "--settings", "F"])).code, 0);
-  assert.equal((await gsd(p, ["revisions", "record", "1", "plan:01-01", "--settings", "S"])).code, 0);
-  // The previous kit's plan record: every freeze part, the plan file, the roadmap and the planner's settings, no entry part.
-  const file = p.path(`${P1}/revisions.json`);
-  const data = JSON.parse(fs.readFileSync(file, "utf8"));
-  const planLabel = `${P1}/01-01-PLAN.md`;
-  const { settings: _f, ...freezeParts } = data.keys.freeze.parts;
-  data.keys["plan:01-01"] = { ...data.keys["plan:01-01"], hash: "previous-kit", parts: { ...freezeParts, [planLabel]: data.keys["plan:01-01"].parts[planLabel], settings: "planner-role-digest" } };
-  fs.writeFileSync(file, JSON.stringify(data));
-  p.write(`${P1}/01-CONTEXT.md`, CONTEXT.replace("small", "smaller"));
-  const shown = await gsd(p, ["revisions", "show", "1"]);
-  assert.deepEqual([shown.json.keys["plan:01-01"].form, shown.json.keys.freeze.form], ["previous", undefined]);
-  const held = await gsd(p, ["revisions", "check", "1", "plan:01-01", "--settings", "S"]);
-  assert.deepEqual([held.code, held.json.legacy, held.json.changed], [0, true, []], JSON.stringify(held.json));
-  p.write(`${P1}/01-PLAN-OUTLINE.md`, outline("core and its cli"));
-  const moved = await gsd(p, ["revisions", "check", "1", "plan:01-01", "--settings", "S"]);
-  assert.deepEqual([moved.code, moved.json.legacy], [1, true], "an outline changed since that record: planned again, as before");
+  const d = await gsd(p, ["decide", "1", "--text", "keep the api small"]);
+  assert.equal(d.code, 0, JSON.stringify(d.json));
+  assert.deepEqual([d.json.decision, d.json.plans, d.json.outline], ["D-02", [], undefined]);
+  const named = await gsd(p, ["decide", "1", "--plans", "01-02", "--text", "01-02 keeps the old endpoint"]);
+  assert.deepEqual(named.json.plans, ["01-02"]);
+  assert.notEqual((await gsd(p, ["decide", "1", "--outline", "--text", "x"])).code, 0);
 });
 
-test("gsd-plan renews a previous-form plan record that holds before the outline stage, and only that one", async () => {
-  const w = makeWorld();
-  assert.equal((await plan(w)).result.status, "planned");
-  w.gsd.on("revisions show", () => ({ keys: { "plan:01-01": { form: "previous" }, "plan:01-02": {} } }));
-  const baseCheck = w.gsd.handlers["revisions check"];
-  w.gsd.on("revisions check", (args, input, argv) => (args[1] === "plan:01-01" && !w.events.includes("renewed") ? { code: 0, json: { same: true, legacy: true } } : baseCheck(args, input, argv)));
-  w.events.length = 0;
-  const r = await plan(w);
-  assert.equal(r.result.status, "planned", JSON.stringify(r.result));
-  assert.ok(r.logs.includes("log plan:01-01: record renewed in the plan's own form"), r.logs.join("\n"));
-  assert.ok(w.events.includes("record plan:01-01"));
-  assert.ok(!r.logs.some((l) => l.includes("plan:01-02: record renewed")));
-});
-
-
-test("the kit defaults run no skeleton review, no wiring stage and no contract gate (upstream GSD has none of them)", async () => {
-  const { gsd: d } = JSON.parse(fs.readFileSync(new URL("../../ship/.agents/harness.defaults.json", import.meta.url), "utf8"));
-  assert.deepEqual([d.skeleton_lanes, d.wiring, "contract_check" in d], [[], "never", false]);
-  const verbs = await import("../../ship/.agents/harness/gsd/verbs.mjs");
-  assert.deepEqual(Object.keys(verbs.verbHandlers).filter((k) => /contract/.test(k)), []);
-  const arch = { ".agents/agents/arch.md": "---\nname: arch\n---\nbody\n" };
-  const rows = [{ id: "01-01", wave: 1 }, { id: "01-02", wave: 2, depends: ["01-01"], consumes: [{ plan: "01-01", symbol: "Api" }] }];
-  const w = makeWorld({ files: arch, overlay: { adapter: { agents: { architect: "arch" } }, gsd: { skeleton_lanes: [], wiring: "never" } } });
-  const r = await runScript("gsd-plan", { root: w.root, args: { phaseDir: PHASE_DIR }, gsd: w.gsd, agent: plannerResponder(w, { rows }) });
-  assert.equal(r.result.status, "planned", JSON.stringify(r.result));
-  assert.deepEqual(r.calls.map((c) => c.opts.label).filter((l) => /^(skeleton-|resolve-|architect)/.test(l)), []);
-  assert.ok(r.logs.includes("log wiring: skipped (wiring never)"), r.logs.join("\n"));
+test("no kit-only planning mechanics are left: verbs, flow verbs, config keys, roles, agents, prompts and lenses", () => {
+  for (const v of ["outline.parse", "outline.check", "owns.add", "owns.handover"]) assert.equal(Object.hasOwn(verbHandlers, v), false, v);
+  for (const v of ["plan-run", "plan-mark", "plan-end", "plan-outline", "plan-checker", "plan-realloc", "plan-recheck", "plan-replan", "plan-replan-drain", "plan-changes", "plan-skeleton", "plan-linked", "plan-realloc-diff", "plan-replan-keep", "plan-streams-end", "plan-dependents", "plan-state"]) assert.equal(COMMAND_NAMES.includes(v), false, v);
+  const gsdKeys = Object.keys(loadKitConfig().gsd);
+  for (const k of ["skeleton_lanes", "max_skeleton_passes", "wiring", "plan_flow", "checker_reallocate", "checker_recheck"]) assert.equal(gsdKeys.includes(k), false, k);
+  for (const r of ["outline", "skeleton_lane", "architect"]) assert.equal(GSD_ROLES.includes(r), false, r);
+  const exists = (rel) => fs.existsSync(path.join(SHIP_DIR, rel));
+  for (const rel of [".agents/agents/gsd-skeleton-reviewer.md", ".agents/workflows/lenses/fidelity.md", ".agents/workflows/lenses/integration.md", ".agents/workflows/lib/flow-plan-state.mjs", ".agents/harness/gsd/outline.mjs", ".agents/harness/gsd/manifest.mjs", ".agents/harness/gsd/owns.mjs"]) assert.equal(exists(rel), false, rel);
+  for (const name of ["plan-outline", "plan-outline-fix", "plan-architect", "plan-write-wiring", "plan-skeleton-lane", "plan-skeleton-resolve", "plan-realloc", "plan-depcheck", "plan-join-resolve"]) assert.equal(exists(`.agents/workflows/prompts/${name}.md`), false, name);
+  const script = fs.readFileSync(path.join(SHIP_DIR, ".agents/workflows/gsd-plan.js"), "utf8");
+  for (const word of ["outline", "skeleton", "wiring", "realloc", "plan_changes", "replanPlans", "\"lock\""]) assert.equal(script.toLowerCase().includes(word.toLowerCase()), false, `gsd-plan.js mentions ${word}`);
 });

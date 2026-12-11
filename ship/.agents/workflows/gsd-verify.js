@@ -70,7 +70,7 @@ if (evidence.length && checkedEvidence.every((e) => e.status === "stale")) {
 const checkedHash = (await gsd(["revisions", "hash", phaseDir, "checked"])).json?.hash ?? "none";
 const evidenceIdentities = [];
 for (const e of checkedEvidence) evidenceIdentities.push({ ...e, sha: await fileSha(e.path) });
-const judgedInputs = await flow(["digest"], { owns: planned.flatMap((p) => p.owns).filter((p) => !String(p).includes("VERIFICATION.md")), files: [".planning/ROADMAP.md", ".planning/REQUIREMENTS.md", `${phaseDir}/${nn}-CONTEXT.md`, `${phaseDir}/${nn}-WIRING.md`] });
+const judgedInputs = await flow(["digest"], { owns: planned.flatMap((p) => p.owns).filter((p) => !String(p).includes("VERIFICATION.md")), files: [".planning/ROADMAP.md", ".planning/REQUIREMENTS.md", `${phaseDir}/${nn}-CONTEXT.md`] });
 if (judgedInputs.code !== 0) return { status: "failed", reason: "verification input digest unavailable" };
 let criteria = [];
 if (mode === "per-criterion") {
@@ -112,7 +112,7 @@ async function readback(returned) {
 // The units of per-criterion mode: SC-<k> per success criterion, then the phase-wide checks; one part file each.
 const units = mode === "per-criterion" ? [...criteria.map((text, i) => ({ id: `SC-${i + 1}`, text })), { id: "phase", text: null }].map((u) => ({ ...u, path: `${phaseDir}/verify/${u.id}.md` })) : [];
 const partsOf = (list) => ({ attemptKey: attempt.key, parts: list.map(({ id, path, text }) => ({ id, path, text })) });
-const READ_LINE = "Read: the phase PLAN files and SUMMARY files (claims, not proof), .planning/ROADMAP.md, .planning/REQUIREMENTS.md, the phase CONTEXT and WIRING when present, the previous report when present, and the gate evidence below.";
+const READ_LINE = "Read: the phase PLAN files and SUMMARY files (claims, not proof), .planning/ROADMAP.md, .planning/REQUIREMENTS.md, the phase CONTEXT, the previous report when present, and the gate evidence below.";
 const evidenceLines = () => [
   `Gate evidence (current; proof of what ran): ${current.length ? current.join(", ") : "none"}`,
   partial.length ? `Partly current evidence (proof of what ran, except the named obligations, whose command changed since the gate ran; treat the claims only they would back as unverified): ${partial.map((e) => `${e.path} (stale: ${e.stale.join(", ")})`).join(", ")}` : "",

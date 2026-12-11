@@ -75,7 +75,7 @@ function phAsync(root, args) {
 
 test("G046 revisions records of one phase started together keep every key", async () => {
   const p = project({ files: { [`${P1}/01-CONTEXT.md`]: "<decisions>- **D-01:** keep it small</decisions>\n", "src/a.js": "1" } });
-  const keys = ["research", "inputs", "freeze", "plans", "checked", "handoff"];
+  const keys = ["research", "plans", "checked", "handoff"];
   const runs = await Promise.all(keys.map((key) => phAsync(p.root, ["gsd", "revisions", "record", "1", key])));
   assert.deepEqual(runs.map((r) => r.code), keys.map(() => 0));
   assert.deepEqual(Object.keys(p.readJson(`${P1}/revisions.json`).keys).sort(), [...keys].sort());

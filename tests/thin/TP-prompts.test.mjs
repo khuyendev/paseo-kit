@@ -1,7 +1,6 @@
 // THIN.md stage 2 for gsd-plan (TP, kit feedback 87): every agent prompt of gsd-plan is rendered by the flow verb `plan-prompt`
-// from the kit templates `.agents/workflows/prompts/plan-*.md`. The text must be the one the script built inline before (thin/TI,
-// fde400b), byte for byte: the journal keys an agent call by its prompt, so a run started before the change resumes with every
-// finished call replayed. The reference builders below are that inline code, copied.
+// from the kit templates `.agents/workflows/prompts/plan-*.md`. The kinds are those of upstream plan-phase with one planner for
+// the phase (owner 2026-12-11): the planner (standard or gap closure), its revision, its structure repair, and the checker.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,146 +10,74 @@ import { dropEmpty, planPrompt, PROMPT_KINDS } from "../../ship/.agents/workflow
 import { kitHelpers } from "../../ship/.agents/harness/workflow/script.mjs";
 import { KIT_DIR, SHIP_DIR, makeTempDir } from "../helpers/temp.mjs";
 
-const { PH, policyBlock, digestLine } = kitHelpers({ shell: null, agent: null });
+const { policyBlock, digestLine } = kitHelpers({ shell: null, agent: null });
 const root = makeTempDir();
 
-// ---- the inline prompt code of gsd-plan.js at fde400b ----
-function reference(c) {
-  const { N, phaseDir, nn } = c;
-  const P = (name) => `${phaseDir}/${nn}-${name}`;
-  const planPath = (id) => `${phaseDir}/${id}-PLAN.md`;
-  const OUTLINE = P("PLAN-OUTLINE.md");
-  const MANIFEST = P("PLAN-OUTLINE.manifest.json");
-  const WIRING = P("WIRING.md");
-  const POLICY = policyBlock(c.approvedResearch);
-  const planningContext = (planMode) => [
-    "<planning_context>",
-    `Phase: ${N}${c.phaseName ? ` (${c.phaseName})` : ""}`,
-    `Phase directory: ${phaseDir}`,
-    `Mode: ${planMode}`,
-    "Required reading (open these paths yourself):",
-    "- .planning/STATE.md",
-    "- .planning/ROADMAP.md",
-    "- .planning/REQUIREMENTS.md",
-    `- ${P("CONTEXT.md")} (user decisions: locked, do not revisit)`,
-    c.approvedResearch ? `- ${c.approvedResearch} (approved research)` : "- research: NONE approved",
-    `Phase requirement IDs: ${c.reqIds.length ? c.reqIds.join(", ") : "none declared"}`,
-    `Project instruction files: ${(c.instructions ?? []).join(", ") || "none"}`,
-    `Stack skill to follow: ${c.stackSkill ?? "none"}`,
-    `TRACER_MODE: ${c.tracer}`,
-    `REVERSIBILITY_GATES: ${c.reversibilityGates}`,
-    "MVP_MODE: false",
-    "WALKING_SKELETON: false",
-    `Granularity: ${c.granularity}`,
-    `Plan limits: ${c.planLimits.tasks_per_plan} tasks per plan, ${c.planLimits.plans_per_phase} plans per phase, ${c.planLimits.waves_per_phase} waves per phase`,
-    ...(c.validationNote ? [c.validationNote] : []),
-    "</planning_context>",
-  ].join("\n");
-  const SPECLESS = "<specless_edges>\nNo SPEC defines edge cases or prohibitions for this phase. List the edge cases you plan for in must_haves.truths and the must-not items in must_haves.prohibitions, or record `edges_skipped: <reason>` in the plan frontmatter. Never neither.\n</specless_edges>";
-  const RETURN_NOTE = "Never ask the owner. Return JSON {marker, summary, question?, conflict?, plans?}: marker is one of OUTLINE COMPLETE, PLANNING COMPLETE, REVISION COMPLETE, or an owner marker (REVISION_CONFLICT, PHASE SPLIT RECOMMENDED, SOURCE AUDIT, CHECKPOINT REACHED, PLANNING INCONCLUSIVE) with the question or conflict. For PHASE SPLIT RECOMMENDED and SOURCE AUDIT, summary states the proposal and plans lists its options, one string each. SOURCE AUDIT is a requirement, decision or research item no plan covers; ownership never is. A plan's owns is its own write set: add to it every path its tasks change, unless another plan of the same wave owns the path (then the change goes to that plan in plan_changes, with the path). plan_changes is same-wave only. A path a plan of an earlier wave owns is not plan_changes: add it to this plan's owns and make the change here. A path a plan of a later wave owns may be named in plan_changes as a note for that plan's planner; it is not a re-plan. A new plan, wave, requirement or producer order is an outline decision (ph gsd decide --outline). Do not commit; do not write STATE, ROADMAP or REQUIREMENTS.";
-  const revisionContext = (plans, issues) => ["<revision_context>", `Existing plans: ${plans.join(", ") || "none"}`, `Checker issues (JSON): ${JSON.stringify(issues)}`, "Instructions: revise in place only what the issues require. Answer every issue with one `changes` entry {issue, change}; when an issue contradicts a locked decision or another issue, return REVISION_CONFLICT with the conflict instead of guessing.", "</revision_context>"].join("\n");
-  const planner = (body, key, digest) => [body, POLICY, RETURN_NOTE, digestLine(key, digest)].join("\n\n");
-  const threatOf = (id) => { const m = /^(\d+)-(\d+)$/.exec(String(id ?? "")); return m ? { range: `T-${m[1]}-${m[2]}xx`, example: `T-${m[1]}-${m[2]}01` } : null; };
-  const threatPlan = (id) => { const t = threatOf(id); return t ? `Threat ids in this plan use only ${t.range} (for example ${t.example}). Any other T-<phase>-<number> id belongs to another plan.` : ""; };
-  const threatList = (plans) => { const parts = (plans ?? []).map((p) => { const base = String(p).split("/").pop().replace(/-PLAN\.md$/, ""); const t = threatOf(base); return t ? `${base} ${t.range}` : null; }).filter(Boolean); return parts.length ? `Threat-id ranges (keep each plan inside its own; an id outside it belongs to another plan): ${parts.join(", ")}` : ""; };
-  const threatCheck = (live) => { const parts = (live ?? []).map((id) => { const t = threatOf(id); return t ? `${id} ${t.range}` : null; }).filter(Boolean); return parts.length ? `Threat-id ranges (a threat id outside its plan's range is a blocker, dimension threat-id; the deterministic probe lists the ones it found, so do not repeat those): ${parts.join(", ")}` : ""; };
-  return {
-    outline: (d) => planner([planningContext("outline"), SPECLESS, `Write the phase outline ${OUTLINE} (table: Plan ID, Objective, Wave, Depends, Requirements; last line exactly \`## OUTLINE COMPLETE\`) and its manifest ${MANIFEST} ({phase, plans:[{id, owns, requirements, produces, consumes, tracer, verify}]}). Do not write PLAN files yet.`, "Each plan id NN-MM is assigned the threat-id range T-NN-MMxx (T-NN-MM plus exactly two digits). Do not write threat ids in the outline; the planner of that plan is told its range.", `Before you return, run \`node ${PH} gsd ${d.checkArgs.join(" ")}\`, repair every error it reports in ${OUTLINE} and ${MANIFEST}, and run it again until it exits 0.`].filter(Boolean).join("\n\n"), "inputs", d.digest),
-    "outline-fix": (d) => planner(`Fix ${OUTLINE} and ${MANIFEST} in place. outline check reported these errors (fix exactly these):\n${d.errors.map((e) => `- ${typeof e === "string" ? e : JSON.stringify(e)}`).join("\n")}`, "inputs", d.digest),
-    revise: (d) => planner([planningContext("revision"), revisionContext(d.plans, d.issues), threatList(d.plans)].filter(Boolean).join("\n\n"), d.key, d.digest),
-    write: (d) => {
-      const quotes = d.wiringText.split(/\r?\n/).filter((l) => l.includes(d.id)).slice(0, 40);
-      return planner([planningContext("standard"), SPECLESS, `Write ${planPath(d.id)} for plan ${d.id} only.`, `Manifest entry (${MANIFEST}): ${JSON.stringify(d.entry)}`, `owns from the outline (put them in the plan frontmatter and add every path your tasks change that they lack): ${JSON.stringify(d.entry.owns ?? [])}`, `Owned by other plans of wave ${d.wave ?? 1} (never in this plan's owns; a change one of them needs goes to its plan in plan_changes, same wave only): ${d.sameWave?.length ? d.sameWave.join("; ") : "none"}`, `A path an earlier wave's plan owns is changed in this plan: add it to owns. A path a later wave's plan owns is a plan_changes note for that plan, not a re-plan.`, d.wiringText ? `WIRING declarations for ${d.id} (verbatim from ${WIRING}):\n${quotes.map((l) => `> ${l}`).join("\n") || "> (none name this plan)"}` : "No WIRING contract for this phase.", d.carried.length ? `Open skeleton warnings for this plan:\n${d.carried.map((w) => `- ${w}`).join("\n")}` : "", threatPlan(d.id)].filter(Boolean).join("\n\n"), "freeze", d.digest);
-    },
-    fix: (d) => planner([`Fix ${planPath(d.id)} in place. verify plan-structure reported exactly these errors:\n${d.errors.map((e) => `- ${typeof e === "string" ? e : JSON.stringify(e)}`).join("\n")}`, threatPlan(d.id)].filter(Boolean).join("\n\n"), "freeze", d.digest),
-    realloc: (d) => planner([planningContext("revision"), revisionContext([OUTLINE, MANIFEST], d.sent.map(({ plan, probe, dimension, description }) => ({ plan, dimension: dimension || probe || "", severity: "blocker", description }))), `Reallocation ${d.round}: the plan checker sent ${d.named.join(", ")} back to the outline because ${d.named.length > 1 ? "their" : "its"} owned paths do not fit one plan${d.lines ? ` (plan size lines: warning at ${d.lines.warning}+, blocker at ${d.lines.blocker}+ files)` : ""}. Change only the allocation of ${d.named.join(", ")} in ${OUTLINE} and ${MANIFEST}: split a named plan into plans with their own ids (new ids after the last existing id, in a wave after the plans they depend on), or move owned paths to another plan that stays under the lines. Every other plan keeps its id, wave, owns, produces and consumes; keep requirement coverage, the tracer and the consumes edges valid, within ${c.planLimits.plans_per_phase} plans and ${c.planLimits.waves_per_phase} waves.`, `Before you return, run \`node ${PH} gsd ${d.checkArgs.join(" ")}\` and repair every error it reports until it exits 0.`].join("\n\n"), "inputs", d.digest),
-    gaps: (d) => planner([planningContext("gap_closure"), "<gap_context>", `Verification report: ${P("VERIFICATION.md")} (status gaps_found). Gaps (JSON): ${JSON.stringify(d.gaps)}`, `Write one plan per gap group as ${phaseDir}/${nn}-<MM>-PLAN.md numbered from ${nn}-${String(d.nextNo).padStart(2, "0")}, each with frontmatter gap_closure: true and owns taken from the plans that own the gaps' files.`, "All gap plans form ONE execution wave: no dependencies between them.", d.kept.length ? `Gap plans already written by this attempt (keep them; write only the missing ones): ${d.kept.map(planPath).join(", ")}` : "", "</gap_context>"].filter(Boolean).join("\n"), "verification", d.digest),
-    architect: (d) => [planningContext("wiring"), `Write only ${WIRING}: the wiring contract of the cross-plan edges of ${OUTLINE} (manifest ${MANIFEST}). ${d.why}`, "Return JSON {status: complete|conflict, sharedChanges[], outlineChanges[], conflicts[]}. outlineChanges are changes the outline must make; conflicts are contradictions only the owner can settle.", POLICY, digestLine("inputs", d.digest)].join("\n\n"),
-    "skeleton-lane": (d) => [d.lens, `Review the skeleton of phase ${N}${c.goal ? ` (goal: ${c.goal})` : ""} read-only. Frozen snapshot: ${d.files.join(", ")}.`, `Requirement IDs: ${c.reqIds.join(", ") || "none"}. TRACER_MODE: ${c.tracer}.`, `Mechanical warnings: ${JSON.stringify(d.warnings)}. Cross-plan edges: ${JSON.stringify(d.edges)}.`, ...(d.focus ? [`Reallocation: the plan checker sent ${d.focus.named.join(", ")} back to the outline and the allocation of ${d.focus.changed.join(", ")} changed (owned paths split or moved). The rest of the skeleton passed review before: judge the changed plans and the edges to and from them.`] : []), "Return JSON {issues: [{plan, dimension, severity (blocker|warning|info), required_property, description, evidence, fix_hint, target (outline|wiring|both)}]}; an empty list when the skeleton holds under this lens.", POLICY, digestLine("freeze", d.digest)].join("\n\n"),
-    "skeleton-resolve": (d) => [d.lens, `Resolution check, read-only, of your own open skeleton issues after a revision. Snapshot: ${d.files.join(", ")}.`, `Open issues (JSON): ${JSON.stringify(d.open.map(({ id, plan, required_property, description, fix_hint }) => ({ id, plan, required_property, description, fix_hint })))}`, "Return JSON {resolved: [{id, evidence}]} listing only the ids now resolved, each with evidence. Do not raise new issues; an id you do not list stays open.", POLICY, digestLine("freeze", d.digest)].join("\n\n"),
-    checker: (d) => [
-      `Check the plans of phase ${N} read-only: ${d.live.map(planPath).join(", ")}.`,
-      planningContext(d.gapScoped ? "gap_closure" : "standard"),
-      d.filesPerPlan ? `Files per plan: warning at ${d.filesPerPlan.warning}+, blocker at ${d.filesPerPlan.blocker}+ (use these for the Files/plan thresholds).` : "",
-      d.filesPerPlan && d.tracerExtraFiles ? `Tracer files per plan (a plan with a type="tracer" task): warning at ${d.filesPerPlan.warning + d.tracerExtraFiles}+, blocker at ${d.filesPerPlan.blocker + d.tracerExtraFiles}+.` : "",
-      d.sendBack ? `Files per plan is judged by a deterministic probe (${d.probeFile}): do not raise a Files/plan issue. Give an issue "outcome": "reallocate" only when its only fix is a different split of the work between plans or waves (a revision can add paths to its own plan's owns, but cannot take a path another plan of its wave owns); every other issue has outcome "revise".` : "",
-      `Deterministic probe results are in ${d.probeFile}: they are already counted; do not re-derive them, do not repeat them as issues.`,
-      d.carried.length ? `Carried warnings:\n${d.carried.map((w) => `- ${w}`).join("\n")}` : "",
-      d.earlier.length ? `Blockers from earlier checker iterations, still open? Judge each against the plans as they are now. Repeat it in issues (same plan, dimension and required_property) while it holds; list its id in resolved, with evidence, once it is fixed. An id you do not list stays open.\n${JSON.stringify(d.earlier.map(({ id, plan, dimension, required_property, description, fix_hint }) => ({ id, plan, dimension, required_property, description, fix_hint })))}` : "",
-      threatCheck(d.live),
-      "Return JSON {issues: [{plan (null for phase-level), dimension, severity (blocker|warning|info), required_property (the invariant that must hold), description (the evidence it does not), fix_hint}], resolved: [{id, evidence}] (only ids of the still-open blockers above)}.",
-      POLICY, digestLine("freeze", d.freeze), digestLine("checked", d.checked),
-    ].filter(Boolean).join("\n\n"),
-    depcheck: (d) => [`Dependency check, read-only, of ${planPath(d.id)} after a revision of the plans it depends on: ${d.providers.map((p) => p.path).join(", ")}.`, `Their declared interface before and after the revision (JSON): ${JSON.stringify(d.providers)}`, "Read the providers as they are now. Return JSON {issues: [{plan, dimension, severity (blocker|warning|info), required_property, description, fix_hint}]}: one blocker for each place this plan still uses a name, signature, parameter, path or link the revision renamed, changed or removed; an empty list when it matches the providers as they are now.", POLICY, digestLine("freeze", d.freeze), digestLine(`plan:${d.id}`, d.planHash)].join("\n\n"),
-    "join-resolve": (d) => [`Resolution check, read-only, of plan checker blockers after a revision of ${d.scope.map(planPath).join(", ")}.`, `Blockers (JSON): ${JSON.stringify(d.asked.map(({ id, plan, dimension, required_property, description, fix_hint }) => ({ id, plan, dimension, required_property, description, fix_hint })))}`, "Return JSON {resolved: [{id, evidence}]} listing only the ids the plans now resolve, each with evidence. Do not raise new issues; an id you do not list stays open.", POLICY, digestLine("freeze", d.freeze), digestLine(d.key, d.hash)].join("\n\n"),
-  };
-}
-
-// The context of the old script and of the verb (the verb takes the Dimension 8 note as {skipped} or {path}).
+// The Dimension 8 note the verb renders from {skipped} or {path}.
 const NOTE = {
   skipped: (why) => `Nyquist validation (checker Dimension 8): SKIPPED, ${why}. The checker reports "Dimension 8: SKIPPED (nyquist_validation disabled or not applicable)" and runs no check 8a-8e.`,
   path: (p) => `Nyquist validation (checker Dimension 8): applies; ${p} exists, so check 8e passes; run checks 8a-8d.`,
 };
-const BASE = { N: "1", nn: "01", phaseDir: ".planning/phases/01-core", phaseName: "Core", goal: "A working core", approvedResearch: ".planning/phases/01-core/01-RESEARCH.md", reqIds: ["R1", "R2"], instructions: ["CLAUDE.md"], stackSkill: ".claude/skills/stack/SKILL.md", tracer: true, reversibilityGates: true, granularity: "standard", planLimits: { tasks_per_plan: 3, plans_per_phase: 8, waves_per_phase: 4 }, contractsOn: true };
+const BASE = { N: "1", nn: "01", phaseDir: ".planning/phases/01-core", phaseName: "Core", goal: "A working core", approvedResearch: ".planning/phases/01-core/01-RESEARCH.md", reqIds: ["R1", "R2"], instructions: ["CLAUDE.md"], stackSkill: ".claude/skills/stack/SKILL.md", tracer: true, reversibilityGates: true, granularity: "standard", planLimits: { tasks_per_plan: 3, plans_per_phase: 8, waves_per_phase: 4 } };
 const CONTEXTS = [
   { ...BASE, validation: { path: ".planning/phases/01-core/01-VALIDATION.md" } },
-  { ...BASE, phaseName: undefined, goal: undefined, approvedResearch: null, reqIds: [], instructions: [], stackSkill: null, tracer: false, reversibilityGates: false, contractsOn: false, validation: { skipped: "gsd.validation_strategy is off" } },
+  { ...BASE, phaseName: undefined, goal: undefined, approvedResearch: null, reqIds: [], instructions: [], stackSkill: null, tracer: false, reversibilityGates: false, validation: { skipped: "gsd.validation_strategy is off" } },
   { ...BASE, nn: "02.1", N: "2.1", phaseDir: ".planning/phases/02.1-hotfix", validation: { skipped: "no approved research in this run" } },
 ];
-const asOld = (ctx) => ({ ...ctx, validationNote: ctx.validation?.skipped ? NOTE.skipped(ctx.validation.skipped) : ctx.validation?.path ? NOTE.path(ctx.validation.path) : null });
-
-const SHOW = { plan: "01-01", produces: [{ symbol: "Repo", kind: "class", file: "lib/repo.dart", signature: "class Repo", structured: true }, { symbol: "x", structured: false }], consumes: [{ plan: "01-02", symbol: "Api", entry: { symbol: "Api", signature: "Api()" } }, { plan: "01-03", symbol: "y" }], consumers: { Repo: ["01-02"], Unused: [] } };
+const noteOf = (ctx) => (ctx.validation?.skipped ? NOTE.skipped(ctx.validation.skipped) : NOTE.path(ctx.validation.path));
 const ISSUE = { id: "open-1", plan: "01-01", dimension: "scope", required_property: "p", description: "d", fix_hint: "h", severity: "blocker", extra: 1 };
 const CASES = {
-  outline: [{ checkArgs: ["outline", "check", "1"], digest: "abc" }, { checkArgs: ["outline", "check", "1", "--tracer", "false"], digest: "none" }],
-  "outline-fix": [{ errors: ["e1", { code: 2 }], digest: "abc" }, { errors: [], digest: "abc" }],
-  revise: [
-    { plans: [".planning/phases/01-core/01-01-PLAN.md"], issues: [ISSUE], shows: [{ id: "01-01", show: SHOW }], key: "freeze", digest: "f" },
-    { plans: [], issues: [], shows: null, key: "inputs", digest: "i" },
-    { plans: ["a", "b"], issues: [ISSUE], shows: [{ id: "01-02", show: { plan: "01-02", produces: [], consumes: [] } }, { id: "01-03", show: null }], key: "freeze", digest: "f" },
+  plan: [
+    { mode: "standard", existing: [], nextNo: 1, gaps: [], key: "plans", digest: "p" },
+    { mode: "standard", existing: ["01-01", "01-02"], nextNo: 3, gaps: [], key: "plans", digest: "p" },
+    { mode: "gap_closure", existing: [], nextNo: 4, gaps: [{ id: "G1" }], key: "plans", digest: "p" },
+    { mode: "gap_closure", existing: ["01-04"], nextNo: 5, gaps: [], key: "plans", digest: "none" },
   ],
-  write: [
-    { id: "01-01", entry: { id: "01-01", owns: ["lib/a"] }, wiringText: "x 01-01 y\r\nother\n01-01 z", carried: ["skeleton L1-1 (01-01): w"], contract: { show: SHOW }, digest: "f" },
-    { id: "01-02", entry: { id: "01-02" }, wiringText: "", carried: [], contract: null, digest: "f" },
-    { id: "01-03", entry: { id: "01-03", owns: [] }, wiringText: "nothing here", carried: [], contract: { show: { produces: [], consumes: [] } }, digest: "none" },
-  ],
-  fix: [{ id: "01-01", errors: ["no <task>", { line: 3 }], digest: "f" }, { id: "01-01", errors: [], digest: "f" }],
-  realloc: [
-    { round: 1, named: ["01-02"], lines: { warning: 10, blocker: 15 }, sent: [{ plan: "01-02", probe: "files-per-plan", description: "too big" }], checkArgs: ["outline", "check", "1"], digest: "i" },
-    { round: 2, named: ["01-02", "01-03"], lines: null, sent: [{ plan: "01-02", dimension: "scope", description: "d" }, { plan: "01-03", description: "e" }], checkArgs: ["outline", "check", "1"], digest: "i" },
-  ],
-  gaps: [{ gaps: [{ id: "G1" }], nextNo: 4, kept: ["01-04"], digest: "v" }, { gaps: [], nextNo: 12, kept: [], digest: "v" }],
-  architect: [{ why: "Cover every consumes edge.", digest: "i" }],
-  "skeleton-lane": [
-    { lens: "Lens: fidelity. Follow the lens text in .agents/workflows/lenses/fidelity.md.", files: ["a", "b"], warnings: ["w"], edges: [{ plan: "01-02" }], focus: null, digest: "f" },
-    { lens: "Lens: custom.\nline one\n\nline two", files: ["a"], warnings: [], edges: [], focus: { named: ["01-02"], changed: ["01-02", "01-04"] }, digest: "f" },
-  ],
-  "skeleton-resolve": [{ lens: "Lens: integration. x", files: ["a"], open: [ISSUE], digest: "f" }],
+  revise: [{ plans: ["01-01", "01-02"], issues: [ISSUE], iteration: 1, max: 3, key: "plans", digest: "p" }, { plans: [], issues: [], iteration: 2, max: 2, key: "plans", digest: "p" }],
+  fix: [{ id: "01-01", errors: ["no <task>", { line: 3 }], key: "plans", digest: "p" }],
   checker: [
-    { live: ["01-01", "01-02"], gapScoped: false, filesPerPlan: { warning: 8, blocker: 12 }, tracerExtraFiles: 2, sendBack: false, probeFile: "p.json", carried: ["w1", "w2"], earlier: [ISSUE], freeze: "f", checked: "c" },
-    { live: [], gapScoped: true, filesPerPlan: null, tracerExtraFiles: 2, sendBack: true, probeFile: "p.json", carried: [], earlier: [], freeze: "f", checked: "none" },
-    { live: ["01-01"], gapScoped: false, filesPerPlan: { warning: 8, blocker: 12 }, sendBack: false, probeFile: "p.json", carried: [], earlier: [], freeze: "f", checked: "c" },
+    { live: ["01-01", "01-02"], gapScoped: false, filesPerPlan: { warning: 8, blocker: 12 }, tracerExtraFiles: 2, probeFile: "p.json", carried: ["w1", "w2"], checked: "c" },
+    { live: ["01-03"], gapScoped: true, filesPerPlan: null, tracerExtraFiles: 2, probeFile: "p.json", carried: [], checked: "none" },
   ],
-  depcheck: [{ id: "01-02", providers: [{ plan: "01-01", path: ".planning/phases/01-core/01-01-PLAN.md", before: { a: 1 }, after: { a: 2 } }], freeze: "f", planHash: "p" }],
-  "join-resolve": [{ scope: ["01-01"], asked: [ISSUE], freeze: "f", key: "plan:01-01", hash: "h" }, { scope: ["01-01", "01-02"], asked: [ISSUE], freeze: "f", key: "checked", hash: "none" }],
 };
 
-test("TP every gsd-plan prompt kind renders the text the script built inline before, byte for byte", () => {
+test("TP every gsd-plan prompt kind renders from its template with the planning context, the policy and the digest", () => {
   assert.deepEqual([...PROMPT_KINDS].sort(), Object.keys(CASES).sort());
   let n = 0;
   for (const ctx of CONTEXTS) {
-    const ref = reference(asOld(ctx));
     for (const [kind, list] of Object.entries(CASES)) {
-      for (const given of list) {
-        // As gsd-plan sends them: a plan's contract show and a reviser's shows only with gsd.contract_check on.
-        const data = { ...given, ...(kind === "write" ? { contract: ctx.contractsOn ? given.contract ?? { show: null } : null } : {}), ...(kind === "revise" ? { shows: ctx.contractsOn ? given.shows : null } : {}) };
-        const got = planPrompt(root, kind, JSON.parse(JSON.stringify({ ctx, ...data }))).text;
-        assert.equal(got, ref[kind](data), `${kind} ${JSON.stringify(data).slice(0, 80)}`);
+      for (const data of list) {
+        const text = planPrompt(root, kind, JSON.parse(JSON.stringify({ ctx, ...data }))).text;
+        const label = `${kind} ${JSON.stringify(data).slice(0, 80)}`;
+        assert.doesNotMatch(text, /\{\{|\}\}/, label);
+        if (kind !== "fix") assert.ok(text.includes("<planning_context>") && text.includes(noteOf(ctx)), label);
+        assert.ok(text.includes(policyBlock(ctx.approvedResearch)), label);
+        if (kind === "checker") assert.ok(text.includes(digestLine("checked", data.checked)), label);
+        else assert.ok(text.endsWith(digestLine(data.key, data.digest)), label);
+        assert.doesNotMatch(text, /OUTLINE|outline|skeleton|WIRING|plan_changes|T-\d+-\d+xx/, label);
         n++;
       }
     }
   }
-  assert.ok(n >= 3 * 24, `${n} prompts compared`);
+  assert.ok(n >= 3 * 9, `${n} prompts rendered`);
+  const ctx = CONTEXTS[0];
+  const fresh = planPrompt(root, "plan", { ctx, ...CASES.plan[0] }).text;
+  assert.match(fresh, /write every PLAN file the phase needs as \.planning\/phases\/01-core\/01-<MM>-PLAN\.md, numbered from 01-01/);
+  assert.doesNotMatch(fresh, /already has these plans/);
+  assert.match(planPrompt(root, "plan", { ctx, ...CASES.plan[1] }).text, /already has these plans: \.planning\/phases\/01-core\/01-01-PLAN\.md, \.planning\/phases\/01-core\/01-02-PLAN\.md\./);
+  const gaps = planPrompt(root, "plan", { ctx, ...CASES.plan[2] }).text;
+  assert.match(gaps, /Mode: gap_closure/);
+  assert.match(gaps, /numbered from 01-04, each with frontmatter gap_closure: true/);
+  assert.doesNotMatch(gaps, /ONE execution wave/);
+  const revise = planPrompt(root, "revise", { ctx, ...CASES.revise[0] }).text;
+  assert.match(revise, /Mode: revision/);
+  assert.match(revise, /This is revision iteration 1 of max 3; this check found 1 issues/);
+  assert.ok(revise.includes(JSON.stringify([ISSUE])));
+  const checker = planPrompt(root, "checker", { ctx, ...CASES.checker[0] }).text;
+  assert.match(checker, /Files per plan: warning at 8\+, blocker at 12\+/);
+  assert.match(checker, /Tracer files per plan \(a plan with a type="tracer" task\): warning at 10\+, blocker at 14\+\./);
+  assert.match(checker, /Carried warnings:\n- w1\n- w2/);
+  assert.doesNotMatch(planPrompt(root, "checker", { ctx, ...CASES.checker[1] }).text, /Files per plan|Carried warnings/);
 });
 
 test("TP plan templates leave out an empty optional paragraph or line, never the whole template", () => {
@@ -170,13 +97,13 @@ test("TP plan-prompt is a flow verb: an unknown kind or a missing ctx fails with
     const code = await main(argv, { root, input: JSON.stringify(input), out: (l) => lines.push(l) });
     return { code, json: JSON.parse(lines.at(-1)) };
   };
-  const ok = await run(["plan-prompt", "architect"], { ctx: CONTEXTS[0], why: "w", digest: "d" });
+  const ok = await run(["plan-prompt", "fix"], { ctx: CONTEXTS[0], id: "01-01", errors: ["e"], key: "plans", digest: "d" });
   assert.equal(ok.code, 0);
-  assert.equal(ok.json.text, reference(asOld(CONTEXTS[0])).architect({ why: "w", digest: "d" }));
-  const bad = await run(["plan-prompt", "sonnet"], { ctx: CONTEXTS[0] });
+  assert.equal(ok.json.text, planPrompt(root, "fix", { ctx: CONTEXTS[0], id: "01-01", errors: ["e"], key: "plans", digest: "d" }).text);
+  const bad = await run(["plan-prompt", "outline"], { ctx: CONTEXTS[0] });
   assert.equal(bad.code, 1);
-  assert.match(bad.json.error, /unknown plan prompt 'sonnet'; one of outline/);
-  const noCtx = await run(["plan-prompt", "architect"], { why: "w" });
+  assert.match(bad.json.error, /unknown plan prompt 'outline'; one of plan/);
+  const noCtx = await run(["plan-prompt", "fix"], { id: "01-01" });
   assert.equal(noCtx.code, 1);
   assert.match(noCtx.json.error, /needs ctx/);
 });
@@ -186,7 +113,7 @@ test("TP the plan templates are kit parts with a contract comment, and gsd-plan.
   const units = JSON.stringify(kit);
   const dir = path.join(SHIP_DIR, ".agents", "workflows", "prompts");
   const plan = fs.readdirSync(dir).filter((f) => f.startsWith("plan-"));
-  assert.ok(plan.length >= 18, plan.join(", "));
+  assert.ok(plan.length >= 8, plan.join(", "));
   assert.ok(units.includes('".agents/workflows/lib/flow-plan.mjs"'));
   const script = fs.readFileSync(path.join(SHIP_DIR, ".agents", "workflows", "gsd-plan.js"), "utf8");
   for (const f of plan) {

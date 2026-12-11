@@ -80,12 +80,12 @@ test("ADPT-05 review lenses apply to their stage and matching files only", () =>
   const cfg = withAdapter({ review_lenses: [
     { name: "security", text: "check auth", applies_to: ["src/auth/**"] },
     { name: "perf", text: "check loops", stage: "code", applies_to: ["src/db/**"] },
-    { name: "fidelity", text: "skeleton", stage: "skeleton" },
+    { name: "grounding", text: "plan review", stage: "plan_review" },
   ] });
   assert.deepEqual(C.lensesFor(cfg, { file: "src/auth/login.js" }).map((l) => l.name), ["security"]);
   assert.deepEqual(C.lensesFor(cfg, { file: "src/db/q.js" }).map((l) => l.name), ["perf"]);
   assert.deepEqual(C.lensesFor(cfg, { file: "README.md" }), []);
-  assert.deepEqual(C.lensesFor(cfg, { stage: "skeleton" }).map((l) => l.name), ["fidelity"]);
+  assert.deepEqual(C.lensesFor(cfg, { stage: "plan_review" }).map((l) => l.name), ["grounding"]);
 });
 
 test("ADPT-06 syntax checkers are looked up by extension; others spawn nothing", () => {
@@ -116,7 +116,6 @@ test("ADPT-09 stack skill line, project agent types and missing agents", () => {
   assert.match(C.stackSkillLine(cfg), /^Follow the web-stack skill/);
   assert.equal(C.agentTypeFor(cfg, "executor", "gsd-executor"), "my-coder");
   assert.equal(C.agentTypeFor(cfg, "reviewer", "gsd-code-reviewer"), "gsd-code-reviewer");
-  assert.equal(C.wiringEnabled(cfg), false);
   const msgs = lintProject(p.root).findings.map((f) => f.msg);
   assert.ok(msgs.includes("adapter.agents.executor: agent type my-coder has no .agents/agents/my-coder.md"));
   assert.ok(msgs.includes("adapter.stack_skill web-stack: no .claude/skills/web-stack/SKILL.md"));
@@ -149,7 +148,7 @@ test("ADPT-11 roles resolve per entry; the defaults name no concrete model id", 
   assert.deepEqual(k.gsd.roles, {});
   for (const t of Object.values(k.tiers)) assert.equal(t.provider, "");
   assert.ok(!JSON.stringify(k.gsd).match(/"[a-z-]+\/[\w.[\]-]+"/), "no provider/model in the gsd defaults");
-  assert.equal(GSD_ROLES.length, 21);
+  assert.equal(GSD_ROLES.length, 18);
   const cfg = loadConfig(makeTempProject({ git: false, overlay: { gsd: { roles: { checker: { model: "pro", reason: "deeper checks" }, custom_role: { effort: "low", reason: "r" } } } } }).root);
   assert.equal(cfg.gsd.roles.checker.model, "pro");
   assert.equal(cfg.gsd.roles.custom_role.effort, "low");
@@ -166,9 +165,9 @@ test("ADPT-12 granularity and plan limits default conservatively and a whole ent
 });
 
 test("ADPT-13 the gsd section holds exactly the documented keys and ranges are validated", () => {
-  assert.deepEqual(Object.keys(kit().gsd).sort(), ["batch_review", "branching", "checker_reallocate", "checker_recheck", "code_review", "commit_policy", "debug", "drift_threshold", "execute_schedule", "execution_mode", "executor_verifies_itself", "files_per_plan", "fixer", "fixer_verifies_itself",
-    "granularity", "isolation", "map_mode", "max_check_iterations", "max_skeleton_passes", "max_verify_rounds", "parallelization", "pending_request_tasks", "plan_flow", "plan_limits", "plan_review", "plan_review_check",
-    "protected_branches", "request_check", "requirement_id_regex", "research", "research_ahead", "review_depth", "review_metrics", "roles", "skeleton_lanes", "tracer_extra_files", "unowned_outside_roots", "validation_strategy", "verify_mode", "wiring"]);
+  assert.deepEqual(Object.keys(kit().gsd).sort(), ["batch_review", "branching", "code_review", "commit_policy", "debug", "drift_threshold", "execute_schedule", "execution_mode", "executor_verifies_itself", "files_per_plan", "fixer", "fixer_verifies_itself",
+    "granularity", "isolation", "map_mode", "max_check_iterations", "max_verify_rounds", "parallelization", "pending_request_tasks", "plan_limits", "plan_review", "plan_review_check",
+    "protected_branches", "request_check", "requirement_id_regex", "research", "research_ahead", "review_depth", "review_metrics", "roles", "tracer_extra_files", "unowned_outside_roots", "validation_strategy", "verify_mode"]);
   const k = kit();
   assert.deepEqual([k.gsd.isolation, k.gsd.execution_mode, k.gsd.review_depth, k.adapter.hook_timeout_s, k.adapter.attribution], ["worktree", "per-wave", "standard", 30, null]);
   assert.deepEqual(k.adapter.startup_globs, []);

@@ -2,7 +2,7 @@
 // array of {id, kind, plan?, wave?, path?, config?, sha?, reason, at}, one shape for every answer verb (`halt clear`, `shared clear`,
 // `request clear`, `allow` for a check weakening, kit feedback 87 C1, `commit adopt` for an owner commit, kit feedback 94,
 // `accepted confirm|resolve` for a checker issue forceProceed accepted, kit feedback 89, with {issue, decision}, and `decide` for a
-// planning decision, kit feedback 99: {decision: "D-NN", plans, outline, question?: {title, key}, reason: the decision text}).
+// planning decision, kit feedback 99: {decision: "D-NN", plans, question?: {title, key}, reason: the decision text}).
 // Written only by gsd/owner-answers.mjs; gsd-execute reads it at start and applies what it has not taken
 // yet, and `ph review-stats` counts it, so the orchestrator's answers are kit events and no hand edit of a state file.
 import fs from "node:fs";
@@ -58,13 +58,13 @@ export const waveMatches = (waveId, ref) => {
 };
 
 // Kit feedback 99 F1: the owner's planning decisions of a phase (`ph gsd decide`), the newest entry of each id, sorted by id. The
-// outline and the planners read them; a plan's revision key holds the decisions naming it, the inputs key the outline ones.
+// planner and the checker read them; the plans revision key holds them all.
 export function phaseDecisions(answers) {
   const latest = new Map();
-  for (const x of answers) if (x.kind === "decision" && /^D-\d+$/.test(x.decision ?? "")) latest.set(x.decision, { decision: x.decision, plans: Array.isArray(x.plans) ? x.plans : [], outline: x.outline === true, text: x.reason, id: x.id });
+  for (const x of answers) if (x.kind === "decision" && /^D-\d+$/.test(x.decision ?? "")) latest.set(x.decision, { decision: x.decision, plans: Array.isArray(x.plans) ? x.plans : [], text: x.reason, id: x.id });
   return [...latest.values()].sort((a, b) => Number(a.decision.slice(2)) - Number(b.decision.slice(2)));
 }
 /** The decisions of `<phase dir>/owner-answers.json` (none when the file is missing or unreadable). */
 export const decisionsOf = (dir) => phaseDecisions(readAnswers(path.join(dir, OWNER_ANSWERS_FILE)).answers);
-/** One line per decision for a prompt: `- D-12 (plans 04-12): text` (outline: `(outline)`). */
-export const decisionLines = (list) => list.map((d) => `- ${d.decision} (${[...(d.outline ? ["outline"] : []), ...(d.plans.length ? [`plans ${d.plans.join(", ")}`] : [])].join("; ")}): ${String(d.text).replace(/\s+/g, " ").trim()}`).join("\n");
+/** One line per decision for a prompt: `- D-12 (plans 04-12): text`, or `- D-12: text` when it names no plan. */
+export const decisionLines = (list) => list.map((d) => `- ${d.decision}${d.plans.length ? ` (plans ${d.plans.join(", ")})` : ""}: ${String(d.text).replace(/\s+/g, " ").trim()}`).join("\n");

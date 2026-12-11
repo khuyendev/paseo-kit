@@ -210,11 +210,10 @@ export function writeRecord(root, phaseDir, { waveId, record }) {
   return { ok: true, record: `${toSlash(phaseDir)}/review/${name}`, review: `${toSlash(phaseDir)}/${nn}-REVIEW.md` };
 }
 
-// Kit feedback 64: the pre-code reviews (skeleton lanes, plan checker, plan review) and the plan-defect events of execute,
-// one record per stage and run (`prereview/<stage>-<runId>.json`; `part` adds `-<part>` for the parts of a stage that run at
-// once, such as one plan's review stream or the dependency checks), read by `ph review-stats --stage`. A resumed run keeps the
+// Kit feedback 64: the pre-code reviews (plan checker, plan review) and the plan-defect events of execute, one record per stage
+// and run (`prereview/<stage>-<runId>.json`; `part` adds `-<part>` for a part of a stage), read by `ph review-stats --stage`. A resumed run keeps the
 // first run's id, so it rewrites its own record. Measurement only: nothing in a flow reads these files.
-export const PREREVIEW_STAGES = Object.freeze(["skeleton", "checker", "plan", "execute"]);
+export const PREREVIEW_STAGES = Object.freeze(["checker", "plan", "execute"]);
 export const PREREVIEW_FATES = Object.freeze(["applied", "carried", "rejected", "duplicate", "conflict", "open", "unjudged"]);
 export const PLAN_DEFECTS = Object.freeze(["wrong-api", "owns-reach", "missing-dependency", "other"]);
 const EVENT_KINDS = ["halt", "gate-failure", "fix-round"];

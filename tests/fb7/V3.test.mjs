@@ -1,5 +1,5 @@
 // Kit feedback 93 and the 99 addendum: the hand-edit scan does not list what the flow itself made (a fixer's edit the wave commit
-// holds, a generator output, an outline revision a newer record or a stopped run of the phase wrote), and its first scan of a log
+// holds, a generator output, an artifact revision a newer record or a stopped run of the phase wrote), and its first scan of a log
 // the previous kit wrote drops the open entries the flow made.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -10,7 +10,7 @@ import { sha256 } from "../../ship/.agents/harness/lib/hash.mjs";
 
 const PLAN1 = `${P1}/01-01-PLAN.md`;
 const PLAN2 = `${P1}/01-02-PLAN.md`;
-const OUTLINE = `${P1}/01-PLAN-OUTLINE.md`;
+const REPORT = `${P1}/01-RESEARCH.md`;
 const scan = (p) => gsd(p, ["hand-edit", "scan", "1"]);
 const rec = (p, key, env) => gsd(p, ["revisions", "record", "1", key, "--settings", "S"], env ? { env } : {});
 const flowEnv = () => testEnv({ PASEO_HARNESS_WORKFLOW_RUN: "wf_flow" });
@@ -34,7 +34,7 @@ const run = (p, id, phaseDir, start, end) => {
   p.writeJson(`_workspace/_runs/${id}/args.json`, { phaseDir });
   p.writeJson(`_workspace/_runs/${id}/run.json`, { runId: id, status: end === null ? "running" : "needs-owner", startedAt: iso(start), ...(end === null ? {} : { endedAt: iso(end) }) });
 };
-const twoPlans = (extra = {}) => project({ files: { [PLAN1]: plan({ id: "01" }), [PLAN2]: plan({ id: "02", files: "[src/b.js]", owns: "[\"Path:src/b.js\"]" }), [OUTLINE]: "# outline\n", "src/a.js": "a1\n", "src/b.js": "b1\n", ...extra.files }, overlay: extra.overlay });
+const twoPlans = (extra = {}) => project({ files: { [PLAN1]: plan({ id: "01" }), [PLAN2]: plan({ id: "02", files: "[src/b.js]", owns: "[\"Path:src/b.js\"]" }), [REPORT]: "# research\n", "src/a.js": "a1\n", "src/b.js": "b1\n", ...extra.files }, overlay: extra.overlay });
 
 test("V3 the first scan of a log the previous kit wrote drops the open entries the flow made and keeps the orchestrator's", async () => {
   const p = twoPlans();
@@ -48,20 +48,20 @@ test("V3 the first scan of a log the previous kit wrote drops the open entries t
   p.write("src/b.js", "b2 by hand\n");
   const hand = commit(p, "chore(01): fix b\n\nPlans: 01-02", "src/b.js");
   p.writeJson(`${P1}/commits.json`, [{ sha: wave, phase: "01", wave: 1, plans: { "01-01": ["src/a.js"], "01-02": ["src/c.js"] } }, { sha: hand, phase: "01", wave: null, plans: { "01-02": ["src/b.js"] }, reconciled: true }]);
-  // A plan key recorded before an outline revision, and the flow's newer freeze record of the revised outline.
-  await rec(p, "plan:01-01");
-  p.write(OUTLINE, "# outline\nrevised by the outline reviser\n");
-  await rec(p, "freeze", flowEnv());
-  setAt(p, { "plan:01-01": "2026-10-23T10:00:00Z", freeze: "2026-10-23T11:00:00Z" });
-  const outlineDigest = p.readJson(`${P1}/revisions.json`).keys.freeze.parts[OUTLINE];
+  // A checked key recorded before a research revision, and the flow's newer plans record of the revised report.
+  await rec(p, "checked");
+  p.write(REPORT, "# research\nrevised by the researcher\n");
+  await rec(p, "plans", flowEnv());
+  setAt(p, { checked: "2026-10-23T10:00:00Z", plans: "2026-10-23T11:00:00Z" });
+  const reportDigest = p.readJson(`${P1}/revisions.json`).keys.plans.parts[REPORT];
   // The previous kit's scan logged them after the commits, but src/c.js before the wave commit took it in.
   const later = iso(Date.now() + 5000);
   const entry = (id, key, kind, file, digest, extra = {}) => ({ id, key, kind, files: [file], digest, at: later, category: null, note: null, ...extra });
   p.writeJson(`${P1}/hand-edits.json`, { v: 1, edits: [
     entry("HE-1", "owned:01-01", "owned", "src/a.js", shaOf("a2 by the gate fixer\n")),
     entry("HE-2", "owned:01-02", "owned", "src/b.js", shaOf("b2 by hand\n")),
-    entry("HE-3", "plan:01-01", "artifact", OUTLINE, outlineDigest),
-    entry("HE-4", "freeze", "artifact", OUTLINE, "an older digest", { category: "other", note: "answered before the update", loggedAt: "2026-10-23T12:30:00Z" }),
+    entry("HE-3", "checked", "artifact", REPORT, reportDigest),
+    entry("HE-4", "plans", "artifact", REPORT, "an older digest", { category: "other", note: "answered before the update", loggedAt: "2026-10-23T12:30:00Z" }),
     entry("HE-5", "owned:01-02", "owned", "src/c.js", shaOf("c2 by hand\n"), { at: "2026-10-23T09:00:00Z" }),
   ] });
   const first = await scan(p);
@@ -72,7 +72,7 @@ test("V3 the first scan of a log the previous kit wrote drops the open entries t
   const log = p.readJson(`${P1}/hand-edits.json`);
   assert.equal(log.v, 2);
   assert.deepEqual(log.edits.map((e) => [e.id, e.category]), [["HE-2", null], ["HE-4", "other"], ["HE-5", null]], "an answered entry stays");
-  assert.deepEqual(log.dropped.map((d) => [d.id, d.files[0], d.by]), [["HE-1", "src/a.js", `commit ${wave.slice(0, 7)}`], ["HE-3", OUTLINE, "record freeze"]]);
+  assert.deepEqual(log.dropped.map((d) => [d.id, d.files[0], d.by]), [["HE-1", "src/a.js", `commit ${wave.slice(0, 7)}`], ["HE-3", REPORT, "record plans"]]);
   const second = await scan(p);
   assert.equal(second.json.dropped, undefined, "the migration runs once");
   assert.deepEqual(second.json.pending.map((e) => e.id), ["HE-2", "HE-5"]);
@@ -106,21 +106,20 @@ test("V3 a fixer's edit the wave commit holds and a generator output are no hand
 
 test("V3 what a stopped run of the phase wrote is the flow's; an edit after it, or during another phase's run, is a hand edit", async () => {
   const p = twoPlans();
-  await rec(p, "freeze");
-  await rec(p, "plan:01-01");
+  await rec(p, "plans");
   transfer(p, "01-01", { "src/a.js": "a1\n" });
   const t0 = Date.now() - 600000;
-  // Run wf_a revised the outline and a fixer answered a request in src/a.js, then stopped before its record and commit.
+  // Run wf_a revised the research and a fixer answered a request in src/a.js, then stopped before its record and commit.
   run(p, "wf_a", P1, t0, t0 + 20000);
-  p.write(OUTLINE, "# outline\nrevised by wf_a\n");
+  p.write(REPORT, "# research\nrevised by wf_a\n");
   p.write("src/a.js", "a2 by the request fixer of wf_a\n");
-  touch(p, OUTLINE, t0 + 5000);
+  touch(p, REPORT, t0 + 5000);
   touch(p, "src/a.js", t0 + 10000);
   run(p, "wf_b", ".planning/phases/02-api", t0 + 30000, t0 + 50000);
   const first = await scan(p);
   assert.equal(first.code, 0, JSON.stringify(first.json));
   assert.deepEqual(first.json.pending, []);
-  assert.deepEqual(first.json.flowMade.map((f) => [f.file, f.by]).sort(), [[OUTLINE, "run wf_a"], ["src/a.js", "run wf_a"]]);
+  assert.deepEqual(first.json.flowMade.map((f) => [f.file, f.by]).sort(), [[REPORT, "run wf_a"], ["src/a.js", "run wf_a"]]);
   // A hand edit while only phase 2 runs.
   p.write("src/a.js", "a3 by hand\n");
   touch(p, "src/a.js", t0 + 40000);
@@ -140,19 +139,18 @@ test("V3 what a stopped run of the phase wrote is the flow's; an edit after it, 
   assert.deepEqual(files(await scan(p)), [PLAN1, "src/a.js"]);
 });
 
-test("V3 a hand revisions record keeps a hand edit but not an outline revision a newer flow record holds", async () => {
+test("V3 a hand revisions record keeps a hand edit but not an artifact revision a newer flow record holds", async () => {
   const p = twoPlans();
-  await rec(p, "plan:01-01");
-  await rec(p, "plan:01-02");
-  p.write(OUTLINE, "# outline\nrevised by the flow\n");
-  await rec(p, "freeze", flowEnv());
-  setAt(p, { "plan:01-01": "2026-10-23T10:00:00Z", "plan:01-02": "2026-10-23T10:00:00Z", freeze: "2026-10-23T11:00:00Z" });
+  await rec(p, "checked");
+  p.write(REPORT, "# research\nrevised by the flow\n");
+  await rec(p, "plans", flowEnv());
+  setAt(p, { checked: "2026-10-23T10:00:00Z", plans: "2026-10-23T11:00:00Z" });
   p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
-  const r = await rec(p, "plan:01-01");
+  const r = await rec(p, "checked");
   assert.equal(r.code, 0);
   assert.deepEqual(p.readJson(`${P1}/hand-edits.json`).edits.map((e) => [e.id, e.files[0]]), [["HE-1", PLAN1]]);
-  // The revised outline is the flow's even for the plan key that was never recorded on it; a hand revert of it is not.
+  // The revised report is the flow's even for the key that was recorded before it; a hand revert of it is not.
   assert.deepEqual(files(await scan(p)), [PLAN1]);
-  p.write(OUTLINE, "# outline\n");
-  assert.deepEqual(files(await scan(p)), [PLAN1, OUTLINE]);
+  p.write(REPORT, "# research\n");
+  assert.deepEqual(files(await scan(p)), [PLAN1, REPORT]);
 });

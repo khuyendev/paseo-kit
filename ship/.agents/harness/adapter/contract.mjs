@@ -254,8 +254,6 @@ export function stackSkillLine(cfg) {
 // ADPT-09: the project agent type replacing the generic agent of a GSD role, else the generic type.
 export const agentTypeFor = (cfg, role, genericType) => cfg.adapter.agents[role] ?? genericType;
 
-// ADPT-09 / GSDF-20: the wiring stage runs only when the adapter maps an architect.
-export const wiringEnabled = (cfg) => Boolean(cfg.adapter.agents.architect);
 
 // ADPT-03/15 for the post-wave gate (CR-HAR-02): kind, argument, targets and the exact runner argv of one plan
 // obligation `{kind, command, target?}`. A failed parser or a missing runner is `unavailable` and nothing runs.

@@ -2578,12 +2578,14 @@ Conventions used below:
 - Scope: v1
 
 #### GSDC-24 Outline and manifest formats, `outline parse`
+- Superseded (owner 2026-12-11, gsd-plan follows upstream plan-phase): the outline and its manifest are removed; one planner writes the PLAN files (upstream plan-phase step 8).
 - Requirement: `<NN>-PLAN-OUTLINE.md` is a markdown table with columns matched by prefix (`Plan ID`, `Objective`, `Wave`, `Depends`, `Requirements`) and is complete when a line is exactly `## OUTLINE COMPLETE`; the sibling `<NN>-PLAN-OUTLINE.manifest.json` is `{phase, plans:[{id, owns[], requirements[], produces[{symbol, kind, header}], consumes[{plan, symbol}], tracer{is, outcome, scenario}, verify[]}]}`; `outline parse` returns `{exists, complete, rows, manifest, manifestError}` or exits 66 when the file is absent.
 - Acceptance: fixture outlines with reordered columns and backticked ids parse; a file without the marker returns `complete:false`.
 - Source: GSP-24, GSP-74.
 - Scope: v1
 
 #### GSDC-25 `outline check`
+- Superseded (owner 2026-12-11, gsd-plan follows upstream plan-phase): `outline check` is removed with the outline; plan limits are checked by `verify plan-structure`, the checker and the handoff.
 - Requirement: `outline check <phase> [--tracer false]` errors on: no outline or marker, no rows, duplicate or malformed id (`<NN>-<MM>`), empty objective, dependency on an unknown plan or a same-or-later wave, ROADMAP requirement assigned to no row, manifest missing/unparseable/out of sync with rows, empty or invalid `owns`, shared path owned, `consumes` from an unknown or later-wave plan, overlapping `owns` in one wave, plan count or wave count above `gsd.plan_limits` (per-phase override from the plan args); with tracer mode: no manifest plan with `tracer.is`, a tracer plan outside wave 1, consuming anything, or lacking `tracer.outcome`; warnings: claimed id not on the ROADMAP line, manifest requirements differing from the row, consumed symbol not in the producer's `produces`, verify obligation outside the vocabulary, `tracer.scenario` of the form `none: <reason>`; output adds `crossPlan[]`, `needsWiring`, `waves`, `rows`.
 - Acceptance: one fixture outline per error class yields its message; with `plan_limits {plans_per_phase: 20, waves_per_phase: 4}` an outline of 21 rows or 5 waves fails; `needsWiring` is true iff a `consumes` edge exists.
 - Source: GSP-25, GSP-26, GSP-84, GSP-60, UPS-39, D-70.
@@ -2858,36 +2860,42 @@ Skills live in `.claude/skills/gsd-*`, workflow scripts in `.agents/workflows/gs
 - Scope: v1
 
 #### GSDF-19 Outline stage
+- Superseded (owner 2026-12-11, gsd-plan follows upstream plan-phase): no outline stage; one gsd-planner writes every PLAN file of the phase (upstream plan-phase step 8).
 - Requirement: the outline planner writes `<NN>-PLAN-OUTLINE.md` ending with `## OUTLINE COMPLETE` on disk and the manifest; the outline is reused only when it has the marker, `revisions check inputs` is unchanged and `replan` is off; a regeneration that returns nothing while an old outline exists fails the run (an old marker never acknowledges new inputs); `outline check` runs next with at most 2 mechanical fix turns in the same session, then fails; a passing outline logs warnings and records `revisions inputs`.
 - Acceptance: fixture: fake planner returning null on regeneration after a CONTEXT edit -> `failed`; two failing fix turns -> `failed` listing the outline errors.
 - Source: GSP-47.
 - Scope: v1
 
 #### GSDF-20 Wiring-contract stage (adapter architect only)
+- Superseded (owner 2026-12-11, gsd-plan follows upstream plan-phase): no wiring stage (`gsd.wiring` and the architect role are retired).
 - Requirement: the wiring stage (off by default: `gsd.wiring` `never`, owner 2026-10-25) runs only when `adapter.agents.architect` names an existing agent and (`wiring: always`, or not `never` and the outline check found cross-plan edges or a WIRING.md exists); the architect writes only `<NN>-WIRING.md` and returns `{status complete|conflict, sharedChanges, outlineChanges, conflicts}`; `conflict` -> `needs-owner`; a missing file -> `failed`; `outlineChanges` become blocker issues for the skeleton review; without an architect agent cross-plan edges are reviewed by the integration lane only and the stage is logged as skipped.
 - Acceptance: fixture adapter with an architect: a `consumes` edge triggers it, no edge does not; fixture adapter without one: run proceeds and logs `wiring: no architect agent`.
 - Source: GSP-48, HIS-60, D-109, INGEST-CONFLICTS W-22.
 - Scope: v1
 
 #### GSDF-21 Skeleton review, pass 1
+- Superseded (owner 2026-12-11, gsd-plan follows upstream plan-phase): no skeleton review (`gsd.skeleton_lanes`, `gsd.max_skeleton_passes` and gsd-skeleton-reviewer are retired).
 - Requirement: only with lanes (`gsd.skeleton_lanes` is `[]` by default: no skeleton review, the outline is frozen as its check passed it; owner 2026-10-25). Lanes get ids L1..Ln and run `gsd-skeleton-reviewer` fresh, read-only, in parallel, with the lens, phase, goal, frozen snapshot file list, requirement IDs, tracer mode, mechanical warnings and cross-plan edges; issues use the checker format `{plan, dimension, severity, required_property, description, evidence, fix_hint, target outline|wiring|both}`; info issues become advisories; a lane returning nothing is retried once, then the run fails (the gate never passes unreviewed); generic lens texts (`fidelity`, `integration`) ship in the kit, further lenses come from config.
 - Acceptance: fixture: one lane null twice -> `failed`; info-only issues pass with advisories.
 - Source: GSP-49, GSP-51, HIS-45, D-68.
 - Scope: v1
 
 #### GSDF-22 Skeleton review, passes 2..N
+- Superseded (owner 2026-12-11, gsd-plan follows upstream plan-phase): no skeleton review.
 - Requirement: while open blockers remain and the pass count is below `maxSkeletonPasses`: issues with target `outline`, `both`, or `wiring` when no wiring is in use go to `planner:outline` (then the mechanical check reruns, one fix turn); when wiring is in use (architect present, `wiring` not `never`), issues with target `wiring` or `both` go to the architect, and after any outline revision the architect also realigns WIRING.md with the revised outline even with no wiring issue (unless it wrote WIRING in this pass); when a revision introduces the first cross-plan edge, the architect (if present and `wiring` not `never`) writes WIRING now and a blocker asks the integration lane to review all of it; without an architect the new edges become blocker issues of the integration lane; architect `conflict` -> `needs-owner`; each lane then runs a resolution check on only its own open ids (resolved + evidence, no new issues, unanswered = unresolved); the loop runs while open blockers remain (warnings neither drive revisions nor stall); a pass whose open blocker count is not lower than at its start -> `needs-owner` stalled (its issues: the open blockers); after the cap open blockers (unknown severity = blocker) -> `needs-owner`; only warnings -> pass, carried to the checker and to the matching planner prompt; REVISION_CONFLICT -> `needs-owner`; never proceed on an open blocker.
 - Acceptance: scripted reviewers: pass 1 opens three ids, pass 2 resolves one (two open), pass 3 resolves one (one open): a remaining blocker ends `needs-owner`, a remaining warning ends passed with the warning carried; a 3 -> 2 -> 2 sequence ends `needs-owner` stalled at pass 3; an outline-only revision changing a consumed declaration triggers the architect realignment; a revision adding the first `consumes` edge writes WIRING and adds the integration blocker; neither case freezes before the integration lane resolved it.
 - Source: GSP-50, HIS-45, INV-37.
 - Scope: v1
 
 #### GSDF-23 OUTLINE-REVIEW.md and freeze
+- Superseded (owner 2026-12-11, gsd-plan follows upstream plan-phase): no OUTLINE-REVIEW.md and no freeze key.
 - Requirement: after the gate, in every outcome, the workflow writes `<NN>-OUTLINE-REVIEW.md` (status, lanes with models, per-pass open counts, Open and Resolved tables with evidence cut at 300 chars, Advisories, report JSON) through `gsd write`; only `passed` records `revisions freeze` (and commits per `gsd.commit_policy`); a matching `freeze` without `replan` skips the review.
 - Acceptance: fixture rerun with unchanged inputs spawns no reviewer and logs `skeleton unchanged since its review passed`.
 - Source: GSP-52.
 - Scope: v1
 
 #### GSDF-24 Per-plan planning
+- Superseded (owner 2026-12-11, gsd-plan follows upstream plan-phase): no per-plan planners: plans on disk are kept when the plans key holds, else the owner picks existing revise, existing keep or replan (upstream step 6).
 - Requirement: after the freeze the workflow runs `supersede --keep <outline ids>`, then per outline wave in order keeps plans whose `revisions check plan:<id>` matches and whose structure passes (upstream chunked planning keeps a written plan; the key holds only the plan's own outline row and manifest entry, the decisions naming it and its file, so a skeleton reviewed again plans no other plan again; `replan` plans every plan again), and runs single-plan planners in parallel for the rest (the manifest entry, its `owns` as the start of the plan's write set to which the planner adds every path its tasks change that no other plan of its wave owns, the paths the other plans of the wave own, WIRING declarations quoted, open skeleton warnings for that plan); after the join it records `plan:<id>` serially in row order; a later wave starts only after the current wave is on disk.
 - Acceptance: fixture: kill after wave 1 -> rerun keeps wave-1 plans and plans wave 2; an outline edit of one row plans only that row's plan again; `replan` plans all; a planner model change plans none.
 - Source: GSP-53, UPS-26, INV-38.

@@ -48,9 +48,9 @@ try {
 // branch (gsd.branching phase, GSDF-54: before the baseline, so the baseline belongs to the checkout that executes).
 const pre = (await R.scanHandEdits()) ?? (await R.antiPatterns()) ?? (await R.load()) ?? (g.branching === "phase" ? await R.switchBranch() : null);
 if (pre) return pre;
-// ---- execute baseline, owner answers, safe-resume gate (GSDF-38), gap wave cap (GSDF-30), executor inputs ----
+// ---- execute baseline, owner answers, safe-resume gate (GSDF-38), executor inputs ----
 phase("Baseline");
-const ready = (await R.baseline()) ?? (await R.takeOwnerAnswers()) ?? (await R.resumeGate()) ?? (a.gapsOnly ? await R.gapCap() : null) ?? (await R.executionInputs());
+const ready = (await R.baseline()) ?? (await R.takeOwnerAnswers()) ?? (await R.resumeGate()) ?? (await R.executionInputs());
 if (ready) return ready;
 const { handoff, allTasks, waves } = R;
 

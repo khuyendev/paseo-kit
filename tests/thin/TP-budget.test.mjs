@@ -7,8 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { compositionBudget, WORKFLOWS_DIR } from "./budget.mjs";
 
-// gsd-plan.js after stage 2 (1549 lines on thin/TI before it).
-const GSD_PLAN_CEILING = 1020;
+// gsd-plan.js after it follows upstream plan-phase with one planner (owner 2026-12-11; 941 lines before, 1549 on thin/TI).
+const GSD_PLAN_CEILING = 400;
 
 test("TP gsd-plan.js stays within the stage-2 ceiling and defines no engine helper", () => {
   const { lines, helperDefinitions } = compositionBudget("gsd-plan.js");
@@ -21,11 +21,11 @@ test("TP gsd-plan.js keeps no copy of the planning verbs: schemas, lens texts, i
   for (const [what, re] of [
     ["an agent schema", /type: "object", properties:/],
     ["the lens text", /Follow the lens text in/],
-    ["the skeleton issue book", /function addIssue|function renderReview|function skeletonFindings/],
+    ["the check counting", /function sevOf|const dimensionOf/],
     ["the Files/plan probe", /function filesPerPlanProbes|lists \$\{n\} files in files_modified/],
     ["the linked-plan search", /const reaches = /],
     ["an argument check", /must be an integer 1\.\.3/],
     ["a planning-context block", /<planning_context>|<revision_context>|<specless_edges>/],
   ]) assert.doesNotMatch(src, re, `gsd-plan.js still has ${what}`);
-  for (const verb of ["plan-args", "plan-prompt", "plan-skeleton", "plan-probes", "plan-linked", "plan-realloc-diff", "plan-validation"]) assert.ok(src.includes(`"${verb}"`), `gsd-plan.js calls ${verb}`);
+  for (const verb of ["plan-args", "plan-prompt", "plan-probes", "plan-round", "plan-force", "plan-validation"]) assert.ok(src.includes(`"${verb}"`), `gsd-plan.js calls ${verb}`);
 });

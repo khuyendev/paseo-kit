@@ -13,7 +13,7 @@ export class ConfigError extends Error {
 export const THINKING_LEVELS = Object.freeze(["off", "low", "medium", "high", "xhigh", "max"]);
 
 export const GSD_ROLES = Object.freeze([
-  "research", "project_researcher", "synthesizer", "outline", "planner", "checker", "skeleton_lane", "architect",
+  "research", "project_researcher", "synthesizer", "planner", "checker",
   "plan_finder", "plan_verifier", "plan_judge", "plan_editor", "executor", "reviewer", "finding_verifier", "fixer",
   "verifier", "mapper", "map_reviewer", "roadmapper", "debugger",
 ]);
@@ -132,7 +132,7 @@ export const SCHEMA = obj({
     review_lenses: arr(obj({
       name: str({ nonEmpty: true }),
       text: str({ nonEmpty: true }),
-      stage: str({ oneOf: ["skeleton", "plan_review", "code"] }),
+      stage: str({ oneOf: ["plan_review", "code"] }),
       applies_to: strs(),
     }, ["stage", "applies_to"])),
     syntax_checkers: map(obj({ argv: argv(), timeout_s: int(1), max_parallel: int(1) }, ["timeout_s", "max_parallel"]), /^\.[^./\\]+$/),
@@ -175,7 +175,7 @@ export const SCHEMA = obj({
     granularity: str({ oneOf: ["coarse", "standard", "fine"] }),
     plan_limits: obj({ tasks_per_plan: int(1), plans_per_phase: int(1), waves_per_phase: int(1) }),
     tracer_extra_files: int(0),
-    // kit-feedback 69: the Files/plan lines of the outline check, the probe and the checker prompt; null = 10/15 raised to the phase average + 1.
+    // kit-feedback 69: the Files/plan lines of the owns probe and the checker prompt; null = 10/15 raised to the phase average + 1.
     files_per_plan: nullable(obj({ warning: int(1), blocker: int(1) })),
     execution_mode: str({ oneOf: ["per-wave", "batch"] }),
     // kit-feedback 66: graph starts each plan when the plans it depends on are committed (per-wave execution only).
@@ -196,14 +196,6 @@ export const SCHEMA = obj({
     plan_review: bool(),
     // Kit feedback 72: resolve = the staged plan review judges convergence by its open issues; fresh = by fresh-review counts.
     plan_review_check: str({ oneOf: ["resolve", "fresh"] }),
-    plan_flow: str({ oneOf: ["staged", "streams"] }),
-    // kit-feedback 69, 76: reallocation rounds a run may take when the checker sends plans back to the outline (0 = off); recheck scope.
-    checker_reallocate: int(0, 2),
-    checker_recheck: str({ oneOf: ["full", "incremental"] }),
-    // Upstream GSD reviews no outline: an empty list (the default) turns the skeleton review off; the wiring stage is off unless set.
-    skeleton_lanes: arr(obj({ lens: str({ nonEmpty: true }), model: str({ nonEmpty: true }), effort: effort() }, ["model", "effort"])),
-    wiring: str({ oneOf: ["auto", "always", "never"] }),
-    max_skeleton_passes: int(1, 3),
     max_check_iterations: int(1, 3),
     drift_threshold: int(),
     map_mode: str({ oneOf: ["whole", "per-focus"] }),
@@ -226,7 +218,7 @@ export const SCHEMA = obj({
     // role sections at upstream build; true keeps them. Not in the defaults, so an old overlay still loads.
     tdd_mode: bool(),
     mvp_mode: bool(),
-    // Kit feedback 121: map-drift count that stops gsd-plan and gsd-research. Absent = 10 × drift_threshold; 0 = warn only.
+    // Kit feedback 121: map-drift count that stops gsd-research (gsd-plan only advises, as upstream). Absent = 10 × drift_threshold; 0 = warn only.
     map_drift_block: int(),
     // Kit feedback 125 F1: how many earlier-plan obligations a wave gate runs, cheapest first. Absent = 3. 0 lists them and runs none.
     wave_regression_cap: int(0),
@@ -365,9 +357,6 @@ function checkRelations(cfg) {
   for (const [role, entry] of Object.entries(cfg.gsd.roles)) {
     if (entry.model !== undefined && !isModelSpec(entry.model)) throw new ConfigError(`gsd.roles.${role}.model`, "must name a tier, an alias or a provider/model");
   }
-  cfg.gsd.skeleton_lanes.forEach((lane, i) => {
-    if (lane.model !== undefined && !isModelSpec(lane.model)) throw new ConfigError(`gsd.skeleton_lanes[${i}].model`, "must name a tier, an alias or a provider/model");
-  });
   try {
     new RegExp(cfg.gsd.requirement_id_regex);
   } catch (e) {

@@ -23,11 +23,11 @@ test("G031 a plan-review edit is recorded, so the next gsd-plan run keeps the ed
     },
   });
   assert.equal(first.result.status, "planned", JSON.stringify(first.result));
-  assert.ok(w.events.includes("record plan:01-01"));
+  assert.ok(w.events.filter((e) => e === "record plans").length >= 2, "the planner run and the review edit both record the plans");
 
   const second = await plan(w);
   assert.equal(second.result.status, "planned", JSON.stringify(second.result));
-  assert.deepEqual(second.calls.map((c) => c.opts.label).filter((l) => l.startsWith("plan-")), [], "the edited plan is kept, not planned again");
+  assert.deepEqual(second.calls.map((c) => c.opts.label).filter((l) => l === "planner"), [], "the edited plan is kept, not planned again");
   assert.match(w.read(`${PHASE_DIR}/01-01-PLAN.md`), /reviewed/);
 });
 

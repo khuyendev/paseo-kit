@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { OVERLAY_REL } from "../config.mjs";
+import { OVERLAY_REL, retiredOverlayKeys } from "../config.mjs";
 import { TESTED_PASEO_CLI, clampThinking, filePluginState } from "../paseo-client/index.mjs";
 import { batchWriterProblem, batchWriterServers, modSelected } from "../paseo-client/plugins.mjs";
 import { errText } from "../lib/cli.mjs";
@@ -13,7 +13,6 @@ import { id8 } from "../lib/paths.mjs";
 import { pidAlive, processStartTimes, runnerLive } from "../lib/proc.mjs";
 import { FILE_PLUGIN_ID, MIN_CLAUDE_VERSION, NODE_REQUIREMENT, claudeVersion, nodeRuntimeProblem, paseoConfigFile, versionAtLeast } from "../platform.mjs";
 import { checkTarget, sizeTarget } from "../gsd/upstream.mjs";
-import { workflowArgProblems } from "../gsd/workflow-args.mjs";
 import { checkCompositionVerbs, problemText, WORKFLOWS_REL } from "../gsd/verb-check.mjs";
 import { compositionPolicyLines } from "../gsd/policies.mjs";
 import { DEFAULT_RUNS_DIR } from "../workflow/journal.mjs";
@@ -149,12 +148,9 @@ function worktreeLines(ctx, line) {
   if (left.total) line("note", `${left.total} leftover harness worktree(s) of finished runs under ${ctx.cfg.worktree_dir} (${left.removable} removable): ph worktrees lists them, ph worktrees --prune removes the removable ones`);
 }
 
-// F62: the gsd workflows refuse some overlay values before their first agent; doctor reports them now, not at the run.
-function workflowArgLines(ctx, line) {
-  if (ctx.configError) return line("note", "workflow arguments not checked: the overlay does not load (see the config problem above)");
-  const problems = workflowArgProblems(ctx.cfg);
-  for (const p of problems) line("problem", p);
-  if (!problems.length) line("ok", "workflow arguments: every skeleton lane lens resolves");
+// Keys the kit removed (config.mjs RETIRED_KEYS): the overlay still loads, the value has no effect; doctor names each one.
+function retiredKeyLines(ctx, line) {
+  for (const key of retiredOverlayKeys(ctx.root)) line("warning", `overlay key ${key} in ${OVERLAY_REL} is retired (gsd-plan follows upstream plan-phase); it has no effect: delete it`);
 }
 
 // Kit feedback 87 (C2): the self-repair guard is on by default; turning it off or scoping it is an owner choice doctor names.
@@ -224,7 +220,7 @@ export async function runDoctor(ctx, { freemem = os.freemem, commitFreeMb = read
   await guard("adapter", () => adapterLines(ctx, line));
   await guard("worktrees", () => worktreeLines(ctx, line));
   await guard("runs", () => deadRunLines(ctx, line));
-  await guard("workflow arguments", () => workflowArgLines(ctx, line));
+  await guard("retired overlay keys", () => retiredKeyLines(ctx, line));
   await guard("self-repair", () => selfRepairLines(ctx, line));
   await guard("composition verbs", () => compositionVerbLines(ctx, line));
   // Kit feedback 87: a composition policy the overlay sets that the project's own composition no longer reads.

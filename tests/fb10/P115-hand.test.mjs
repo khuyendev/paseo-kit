@@ -14,7 +14,7 @@ test("P115 113 F2 the hand-edit record usage names 300 characters and the error 
   assert.match(verbHandlers["hand-edit.record"].usage, /at most 300 characters/);
   assert.match(verbHandlers["hand-edit.record"].usage, /--amend/);
   const p = project({ files: { [PLAN1]: plan({ id: "01" }) } });
-  await rec(p, "plan:01-01", "--settings", "S");
+  await rec(p, "plans", "--settings", "S");
   p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
   const scan = await gsd(p, ["hand-edit", "scan", "1"]);
   assert.match(scan.json.ask, /at most 300 characters/);
@@ -29,7 +29,7 @@ test("P115 113 F2 the hand-edit record usage names 300 characters and the error 
 
 test("P115 113 F1 --amend replaces a logged note and keeps the old notes in history", async () => {
   const p = project({ files: { [PLAN1]: plan({ id: "01" }) } });
-  await rec(p, "plan:01-01", "--settings", "S");
+  await rec(p, "plans", "--settings", "S");
   p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
   await gsd(p, ["hand-edit", "scan", "1"]);
   const first = await logEdit(p, "HE-1", "other", "placeholder");

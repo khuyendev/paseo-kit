@@ -42,9 +42,50 @@ function rejectForbiddenKeys(value) {
 
 const stripNotes = (raw) => Object.fromEntries(Object.entries(raw).filter(([key]) => !key.startsWith("_")));
 
-export function mergeOverlay(defaults, overlay) {
-  if (!isObject(overlay)) throw new ConfigError("overlay", "expected an object");
-  rejectForbiddenKeys(overlay);
+// Keys the kit removed (gsd-plan follows upstream plan-phase, owner 2026-12-11): an overlay that still sets one loads, the value
+// has no effect, and ph doctor and kit.mjs update name it so the owner can delete it. A review lens of the removed stage
+// `skeleton` is dropped the same way.
+export const RETIRED_KEYS = Object.freeze([
+  "gsd.skeleton_lanes", "gsd.max_skeleton_passes", "gsd.wiring", "gsd.plan_flow", "gsd.checker_reallocate", "gsd.checker_recheck",
+  "gsd.roles.outline", "gsd.roles.skeleton_lane", "gsd.roles.architect", "adapter.agents.outline", "adapter.agents.skeleton_lane", "adapter.agents.architect",
+]);
+const RETIRED_LENSES = "adapter.review_lenses[stage skeleton]";
+
+/** The overlay without its retired keys, and the retired keys it set. */
+export function dropRetired(overlay) {
+  if (!isObject(overlay)) return { overlay, retired: [] };
+  const out = structuredClone(overlay);
+  const retired = [];
+  for (const key of RETIRED_KEYS) {
+    const parts = key.split(".");
+    let node = out;
+    for (const p of parts.slice(0, -1)) node = isObject(node?.[p]) ? node[p] : null;
+    if (node && Object.hasOwn(node, parts.at(-1))) {
+      delete node[parts.at(-1)];
+      retired.push(key);
+    }
+  }
+  const lenses = out.adapter?.review_lenses;
+  if (Array.isArray(lenses) && lenses.some((l) => l?.stage === "skeleton")) {
+    out.adapter.review_lenses = lenses.filter((l) => l?.stage !== "skeleton");
+    retired.push(RETIRED_LENSES);
+  }
+  return { overlay: out, retired };
+}
+
+/** The retired keys a project's overlay still sets (ph doctor, kit.mjs update). */
+export function retiredOverlayKeys(root = configRoot()) {
+  try {
+    return dropRetired(readOverlay(path.resolve(root))).retired;
+  } catch {
+    return [];
+  }
+}
+
+export function mergeOverlay(defaults, given) {
+  if (!isObject(given)) throw new ConfigError("overlay", "expected an object");
+  rejectForbiddenKeys(given);
+  const { overlay } = dropRetired(given);
   const out = structuredClone(defaults);
   for (const [key, value] of Object.entries(overlay)) {
     if (key.startsWith("_") || KIT_OWNED_KEYS.includes(key)) continue;

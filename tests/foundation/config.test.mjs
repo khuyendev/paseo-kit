@@ -180,7 +180,7 @@ test("CONF-07 adapter and gsd sections are closed; .planning/config.json has no 
   const upstream = (f) => {
     const rel = path.relative(SHIP_DIR, f).split(path.sep).join("/");
     return rel.startsWith(".agents/gsd/upstream/") || rel.startsWith(".agents/gsd/generated/")
-      || (/^\.agents\/agents\/gsd-[^/]+\.md$/.test(rel) && rel !== ".agents/agents/gsd-skeleton-reviewer.md");
+      || /^\.agents\/agents\/gsd-[^/]+\.md$/.test(rel);
   };
   const offenders = shipFiles().filter((f) => !upstream(f) && fs.readFileSync(f, "utf8").includes(".planning/config.json"));
   assert.deepEqual(offenders, []);
@@ -309,12 +309,6 @@ const GOLDEN = {
     research_ahead: false,
     plan_review: false,
     plan_review_check: "resolve",
-    plan_flow: "staged",
-    checker_reallocate: 0,
-    checker_recheck: "full",
-    skeleton_lanes: [],
-    wiring: "never",
-    max_skeleton_passes: 3,
     max_check_iterations: 3,
     drift_threshold: 3,
     map_mode: "whole",

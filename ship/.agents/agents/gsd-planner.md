@@ -1,6 +1,6 @@
 ---
 name: gsd-planner
-description: "Creates GSD phase plans (PLAN.md files with tasks, waves, must_haves) for one phase or one plan of an outline."
+description: "Creates GSD phase plans (PLAN.md files with tasks, waves, must_haves) for one phase."
 model: pro
 tools: [Read, Write, Edit, Bash, Glob, Grep, Skill, WebFetch]
 include:

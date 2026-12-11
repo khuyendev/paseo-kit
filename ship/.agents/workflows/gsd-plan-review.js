@@ -25,18 +25,15 @@ const phaseDir = a.phaseDir;
 if (typeof phaseDir !== "string" || !PHASE_DIR_RE.test(phaseDir)) return { status: "failed", reason: `phaseDir must match ${PHASE_DIR_RE.source}` };
 const plans = Array.isArray(a.plans) ? a.plans.filter((p) => /^\d+(\.\d+)?-\d+$/.test(p)) : [];
 if (!plans.length) return { status: "failed", reason: "plans must list the plan ids to review" };
-// O65 (kit-feedback 65): gsd-plan's streams flow runs one review stream per plan, each a run of this script with `stream`.
-const stream = a.stream === true;
-if (stream && plans.length !== 1) return { status: "failed", reason: "stream reviews exactly one plan" };
 const guidance = a.guidance ?? null;
 if (guidance !== null && (typeof guidance !== "string" || !guidance.trim())) return { status: "failed", reason: "guidance must be non-empty text when given" };
-// G017: gsd-plan passes the settings digest of its plan key, so a plan recorded here is keyed the way gsd-plan checks it.
+// G017: gsd-plan passes the settings digest of its plans key, so plans recorded here are keyed the way gsd-plan checks them.
 const planSettings = typeof a.planSettings === "string" && a.planSettings ? a.planSettings : null;
 const cfg = await loadCfg();
 // The finder, verifier and judge have no generic agent type: they run the default tier unless the adapter maps one.
 const agentFor = (role, fallback) => cfg.adapter.agents?.[role] ?? fallback;
-// Kit feedback 72: `resolve` (default) judges the staged flow's convergence by the identity of its open issues; `fresh` keeps
-// the cycle that compares the counts of fresh reviews. The streams flow always works by resolution check.
+// Kit feedback 72: `resolve` (default) judges convergence by the identity of its open issues; `fresh` keeps the cycle that
+// compares the counts of fresh reviews.
 const reviewCheck = cfg.gsd.plan_review_check ?? "resolve";
 // Bounds of the resolve check: edit rounds started by newly found high issues, and the changed lines a bounded finder reads.
 const NEW_ROUNDS = 2;
@@ -96,7 +93,7 @@ async function checkPlans() {
 }
 
 // One find, verify and judge pass over the plans not yet clean: the issues it kept, or the stop of a stage that failed.
-// `digestKey` names the revisions key of `digest`; `tag` prefixes the judge's label (a stream's plan id, O65). `bound`
+// `digestKey` names the revisions key of `digest`; `tag` prefixes the judge's label. `bound`
 // ({changed: Map plan -> changed lines, known: the open issues}, kit feedback 72) limits the finders to the text the last edit
 // changed: only the edited plans are read, and an issue may belong to another plan that relies on what changed.
 async function findAndJudge(cycle, digest, judges, digestKey = "checked", tag = "", bound = null) {
@@ -167,64 +164,6 @@ async function resolveOpen(p, open, key, digest, judges, label) {
   return res.fail ? res : { done: new Map((res.result.resolved ?? []).map((r) => [r.id, r.evidence ?? ""])) };
 }
 
-// O65 (kit-feedback 65): one plan's review stream. The first pass finds, verifies and judges as a cycle does; after each edit
-// only a resolution check of the plan's open high issues runs (no fresh find, so the stream converges, item 61), and the
-// stream goes on while the open count falls. Other plans' streams run at the same time: every digest is this plan's own
-// key, the editor edits only this plan, and the notes file and the handoff stay with gsd-plan, which writes them at the join.
-async function streamReview() {
-  const p = plans[0];
-  const key = `plan:${p}`;
-  const planDigest = async () => (await gsd(["revisions", "hash", phaseDir, key])).json?.hash ?? "none";
-  const fj = await findAndJudge(1, await planDigest(), await plansJudges([p]), key, `${p}-`);
-  if (fj.stop) return { ...fj.stop, plan: p };
-  const notes = fj.kept.filter((x) => !isBlocking(x));
-  let open = fj.kept.filter(isBlocking);
-  const resolved = [];
-  counts.push({ cycle: 1, high: open.length, mediumOrLow: notes.length });
-  log(`plan review ${p} cycle 1: ${open.length} high issues, ${notes.length} medium or low`);
-  for (let cycle = 2; open.length; cycle++) {
-    const before = open.length;
-    const stop = (status, reason, extra = {}) => ({ status, plan: p, reason, issues: open, counts, ...extra });
-    phase("Edit");
-    const digest = await planDigest();
-    const judges = await plansJudges([p]);
-    const sha0 = await fileSha(planPath(p));
-    const only = `Edit only ${planPath(p)}: the other plans of the phase are reviewed at the same time; never edit them.`;
-    const ed = await ask([`Revise ${planPath(p)} so the issues below are resolved.`, only, `Issues (JSON): ${JSON.stringify(open)}`, "Return JSON {marker: REVISION COMPLETE | REVISION_CONFLICT, conflict?}. Never ask the owner; never commit.", "Before you reply, run verify plan-structure on the plan and fix what it reports.", ...lockedDecisions, policy, digestLine(key, digest)].join("\n\n"), { label: `editor-${p}-${cycle - 1}`, agentType: agentFor("plan_editor", "gsd-planner"), schema: EDITOR_SCHEMA, judges, ...ro("plan_editor") }, `plan editor ${p}`);
-    if (ed.fail) return { ...ed.fail, plan: p, issues: open, counts };
-    if (conflicted(ed)) {
-      settle(open, "conflict");
-      return stop("needs-owner", `plan editor of ${p} returned REVISION_CONFLICT`, { conflict: ed.result.conflict ?? null });
-    }
-    let [check] = await checkPlans();
-    if (!check.ok) {
-      const fix = await ask([`Fix ${planPath(p)} in place. verify plan-structure reported exactly these errors:`, ...check.errors.map((e) => `- ${typeof e === "string" ? e : JSON.stringify(e)}`), only, "Return JSON {marker: REVISION COMPLETE | REVISION_CONFLICT, conflict?}. Never ask the owner; never commit.", ...lockedDecisions, policy, digestLine(key, digest)].join("\n\n"), { label: `editor-${p}-${cycle - 1}-fix`, agentType: agentFor("plan_editor", "gsd-planner"), schema: EDITOR_SCHEMA, judges, ...ro("plan_editor") }, `plan editor ${p} repair`);
-      if (fix.fail) return { ...fix.fail, plan: p, issues: open, counts };
-      if (conflicted(fix)) {
-        settle(open, "conflict");
-        return stop("needs-owner", `plan editor of ${p} returned REVISION_CONFLICT`, { conflict: fix.result.conflict ?? null });
-      }
-      [check] = await checkPlans();
-    }
-    if (!check.ok) return stop("failed", `plan ${p} fails verify plan-structure after the edit`, { errors: check.errors });
-    // An edit that passes the structure check is recorded at once, as in a cycle (kit-feedback 47).
-    if ((await fileSha(planPath(p))) !== sha0) await gsd(["revisions", "record", phaseDir, key, ...(planSettings ? ["--settings", planSettings] : [])]);
-    structure = [{ plan: p, warnings: check.warnings }];
-    phase("Resolve");
-    const res = await resolveOpen(p, open, key, await planDigest(), await plansJudges([p]), `resolve-${p}-${cycle - 1}`);
-    if (res.fail) return { ...res.fail, plan: p, issues: open, counts };
-    const done = res.done;
-    resolved.push(...open.filter((x) => done.has(x.id)).map((x) => ({ ...x, evidence: done.get(x.id) })));
-    // Kit feedback 64: in a stream an issue is applied once the resolution check confirms the edit resolved it.
-    settle(open.filter((x) => done.has(x.id)), "applied");
-    open = open.filter((x) => !done.has(x.id));
-    counts.push({ cycle, high: open.length, mediumOrLow: notes.length });
-    log(`plan review ${p} cycle ${cycle}: ${before - open.length} of ${before} high issues resolved`);
-    if (open.length >= before) return stop("needs-owner", `plan review of ${p} not converging: ${open.length} high issues open after the edit, not below ${before}`);
-  }
-  return { status: "converged", plan: p, cycles: counts.length, planRevision: null, structure, issues: notes, resolved, counts };
-}
-
 let prev = Infinity;
 let planRevision = null;
 let structure = [];
@@ -233,9 +172,9 @@ const counts = [];
 // A plan whose last pass kept no issue is not re-found until its file changes; an edit by the editor re-opens it.
 const clean = new Set();
 // Kit feedback 64: every finder issue with its lens and fate, recorded when the review ends (converged, needs-owner or failed)
-// for `ph review-stats --stage plan` (gsd.review_metrics); a stream's record is the part named by its plan. Measurement only:
-// nothing reads it back. Fates: rejected (verifier invalid, judge drop), duplicate, carried (kept medium/low notes), applied
-// (kept high: the editor completed, or in a stream the resolution check confirmed it), conflict, open (kept high at a stop),
+// for `ph review-stats --stage plan` (gsd.review_metrics). Measurement only: nothing reads it back. Fates: rejected (verifier
+// invalid, judge drop), duplicate, carried (kept medium/low notes), applied (kept high: the editor completed, or the resolution
+// check confirmed it), conflict, open (kept high at a stop),
 // unjudged (no verifier or judge answered). Confirmed: a kept high issue.
 const ledger = new Map();
 const short = (s) => String(s ?? "").replace(/\s+/g, " ").slice(0, 300);
@@ -281,10 +220,10 @@ async function editRound(cycle, blocking, kept, digest, judges, applied) {
   }
   const after = new Map(await Promise.all(plans.map(async (p) => [p, await planText(p)])));
   const edited = plans.filter((p) => after.get(p) !== before.get(p));
-  // Each edited plan that passes the structure check is recorded, as the checker's revision loop records its revisions (G015),
-  // so the next gsd-plan run keeps it instead of planning it again (kit-feedback 47); a plan that fails does not drop its siblings.
-  for (const c of checks) if (c.ok && edited.includes(c.plan)) await gsd(["revisions", "record", phaseDir, `plan:${c.plan}`, ...(planSettings ? ["--settings", planSettings] : [])]);
+  // Edited plans that pass the structure check are recorded (the plans key), as the checker's revision loop records its revisions,
+  // so the next gsd-plan run keeps them instead of asking about changed plans (kit-feedback 47).
   const broken = checks.find((c) => !c.ok);
+  if (!broken && edited.length) await gsd(["revisions", "record", phaseDir, "plans", ...(planSettings ? ["--settings", planSettings] : [])]);
   if (broken) return { stop: { status: "failed", reason: `plan ${broken.plan} fails verify plan-structure after the edit`, errors: broken.errors } };
   // The warnings of this check are the plans' warnings now; gsd-plan replaces the earlier ones with them (G019).
   structure = checks.map((c) => ({ plan: c.plan, warnings: c.warnings }));
@@ -294,7 +233,7 @@ async function editRound(cycle, blocking, kept, digest, judges, applied) {
   return { edited, before, after };
 }
 
-// Kit feedback 72 (gsd.plan_review_check "resolve"): the staged flow judges convergence by the identity of its open issues.
+// Kit feedback 72 (gsd.plan_review_check "resolve"): convergence is judged by the identity of the open issues.
 // The first pass finds, verifies and judges as a cycle does. After each edit round a resolution check of the open issues runs
 // beside a bounded finder that reads only the text the edit changed (issues in another plan that relies on it included), and
 // the check counts fixed, still open and new in edited text apart. The review stops as not converging only when the edit fixed
@@ -347,7 +286,6 @@ async function resolveReview() {
 }
 
 try {
-if (stream) return await streamReview();
 if (reviewCheck === "resolve") return await resolveReview();
 // The notes of an earlier converged review never outlive this run.
 await flow(["remove", notesPath]);
@@ -379,7 +317,7 @@ for (let cycle = 1; ; cycle++) {
 }
 } finally {
   if (reviewRan && cfg.gsd.review_metrics) {
-    const w = await flow(["prereview-record", phaseDir], { stage: "plan", runId, ...(stream ? { part: plans[0] } : {}), findings: [...ledger.values()] });
+    const w = await flow(["prereview-record", phaseDir], { stage: "plan", runId, findings: [...ledger.values()] });
     if (w.code !== 0) log(`warning: plan review record not written: ${(w.json?.errors ?? [w.json?.error ?? `exit ${w.code}`]).join("; ")}`);
     else log(`review metrics: ${w.json.record}`);
   }

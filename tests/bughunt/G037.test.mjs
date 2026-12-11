@@ -7,13 +7,12 @@ import { makeWorld, PHASE_DIR as PD, planText } from "../gsd-flows/world.mjs";
 const ids = (p) => [...p.matchAll(/"id":"(C[^"]+)"/g)].map((m) => m[1]);
 const finds = (r, plan) => r.calls.filter((c) => c.opts.label.startsWith(`find-${plan}-`)).length;
 
-// Both plans are recorded as planned (gsd-plan records plan:<id> after each planner call).
+// Both plans are recorded as planned (gsd-plan records the plans key after its planner call).
 async function plannedWorld() {
   const w = makeWorld();
   w.write(`${PD}/01-01-PLAN.md`, planText("01-01"));
   w.write(`${PD}/01-02-PLAN.md`, planText("01-02"));
-  await w.gsd.call(["revisions", "record", PD, "plan:01-01"], "");
-  await w.gsd.call(["revisions", "record", PD, "plan:01-02"], "");
+  await w.gsd.call(["revisions", "record", PD, "plans"], "");
   return w;
 }
 

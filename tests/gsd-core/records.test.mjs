@@ -6,29 +6,29 @@ import { P1, ROADMAP, gsd, plan, project, summary, writeVerification } from "./f
 
 test("GSDC-28 revisions: owner inputs and this phase's ROADMAP section invalidate; code-only commits are reported", async () => {
   const p = project({ files: { [`${P1}/01-CONTEXT.md`]: "<decisions></decisions>\n<canonical_refs>`docs/spec.md`</canonical_refs>", "docs/spec.md": "spec", "src/a.js": "1" } });
-  assert.equal((await gsd(p, ["revisions", "check", "1", "freeze"])).code, 66);
-  await gsd(p, ["revisions", "record", "1", "freeze"]);
+  assert.equal((await gsd(p, ["revisions", "check", "1", "checked"])).code, 66);
+  await gsd(p, ["revisions", "record", "1", "checked"]);
   await gsd(p, ["revisions", "record", "1", "plans"]);
   const data = p.readJson(`${P1}/revisions.json`);
-  assert.equal(data.keys.freeze.list, data.keys.plans.list, "equal lists are stored once");
+  assert.equal(data.keys.checked.list, data.keys.plans.list, "equal lists are stored once");
   assert.equal(Object.keys(data.lists).length, 1);
-  assert.ok(data.lists[data.keys.freeze.list].includes("docs/spec.md"), "canonical_refs hashed");
+  assert.ok(data.lists[data.keys.checked.list].includes("docs/spec.md"), "canonical_refs hashed");
   p.write(".planning/ROADMAP.md", ROADMAP.replace("**Goal**: Api works", "**Goal**: Api works well"));
-  assert.equal((await gsd(p, ["revisions", "check", "1", "freeze"])).code, 0, "another phase's section");
+  assert.equal((await gsd(p, ["revisions", "check", "1", "checked"])).code, 0, "another phase's section");
   p.write("src/a.js", "2");
   p.git("add", "-A");
   p.git("commit", "-q", "-m", "code");
-  const code = await gsd(p, ["revisions", "check", "1", "freeze"]);
+  const code = await gsd(p, ["revisions", "check", "1", "checked"]);
   assert.deepEqual([code.code, code.json.headChanged], [0, true]);
   p.write(".planning/ROADMAP.md", ROADMAP.replace("**Goal**: Core works", "**Goal**: Core works fast"));
-  assert.equal((await gsd(p, ["revisions", "check", "1", "freeze"])).code, 1, "this phase's section");
-  await gsd(p, ["revisions", "record", "1", "freeze"]);
+  assert.equal((await gsd(p, ["revisions", "check", "1", "checked"])).code, 1, "this phase's section");
+  await gsd(p, ["revisions", "record", "1", "checked"]);
   p.write(`${P1}/01-CONTEXT.md`, "<decisions>- **D-01:** new</decisions>\n<canonical_refs>`docs/spec.md`</canonical_refs>");
-  const changed = await gsd(p, ["revisions", "check", "1", "freeze"]);
+  const changed = await gsd(p, ["revisions", "check", "1", "checked"]);
   assert.deepEqual([changed.code, changed.json.status], [1, "changed"]);
-  await gsd(p, ["revisions", "record", "1", "freeze"]);
+  await gsd(p, ["revisions", "record", "1", "checked"]);
   p.write("docs/spec.md", "spec v2");
-  assert.equal((await gsd(p, ["revisions", "check", "1", "freeze"])).code, 1, "a canonical ref changed");
+  assert.equal((await gsd(p, ["revisions", "check", "1", "checked"])).code, 1, "a canonical ref changed");
 });
 
 test("GSDC-29 supersede moves plans outside the keep set, never deletes", async () => {

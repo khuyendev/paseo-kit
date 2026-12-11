@@ -1,5 +1,6 @@
-// G004 (kit-feedback 13, 20): the plan checker loop and quick-plan check drive revision, the stall test and the cap from
-// blockers only; warnings are carried into the run result and never sent back through paid revisions.
+// G004 (kit-feedback 13, 20): the quick-plan check drives revision, the stall test and the cap from blockers only; warnings are
+// carried into the run result. gsd-plan follows upstream plan-phase step 12 (BLOCKER + WARNING count; plan.test.mjs), and a probe
+// that could not look stays a carried warning there.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { quickVerification } from "../../ship/.agents/workflows/lib/flow-project.mjs";
@@ -15,41 +16,6 @@ function checkerRounds(...rounds) {
   let n = 0;
   return { "checker-": () => ({ issues: rounds[Math.min(n++, rounds.length - 1)] }) };
 }
-
-test("G004 a warning-only checker pass plans with no revision and carries the warning into the result", async () => {
-  const r = await plan(makeWorld(), {}, checkerRounds([warning("scope_sanity: 61 files")]));
-  assert.equal(r.result.status, "planned");
-  assert.deepEqual(labels(r, "checker-"), ["checker-1"]);
-  assert.deepEqual(labels(r, "revise-"), []);
-  assert.deepEqual(r.result.warnings.filter((x) => x.startsWith("checker")), ["checker (01-01): scope_sanity: 61 files"]);
-});
-
-test("G004 a revision carries blockers only; warnings never go back to the planner and do not stall the pass", async () => {
-  let revised = null;
-  // F44: a blocker leaves the count only when the checker lists it as resolved.
-  const r = await plan(makeWorld(), {}, {
-    "checker-1": () => ({ issues: [blocker("owns gap"), warning("soft one"), warning("soft two"), warning("soft three"), warning("soft four")] }),
-    "checker-2": () => ({ issues: [warning("soft one"), warning("soft two"), warning("soft three"), warning("soft four")], resolved: [{ id: "open-1", evidence: "owns fixed" }] }),
-    "revise-01-01": (p) => { revised = p; return { marker: "## REVISION COMPLETE" }; },
-  });
-  assert.equal(r.result.status, "planned");
-  assert.deepEqual(labels(r, "checker-"), ["checker-1", "checker-2"]);
-  assert.match(revised, /owns gap/);
-  assert.doesNotMatch(revised, /soft one/);
-  assert.ok(r.result.warnings.includes("checker (01-01): soft four"));
-});
-
-test("G004 the stall test compares blockers only: warnings that grow do not stop a phase whose blockers fall", async () => {
-  // F44: "second" is confirmed resolved in round 2; "first" is repeated there and confirmed in round 3.
-  const r = await plan(makeWorld(), {}, {
-    "checker-1": () => ({ issues: [blocker("first"), blocker("second")] }),
-    "checker-2": () => ({ issues: [blocker("first"), warning("w1"), warning("w2"), warning("w3")], resolved: [{ id: "open-2", evidence: "second fixed" }] }),
-    "checker-3": () => ({ issues: [warning("w1"), warning("w2"), warning("w3")], resolved: [{ id: "open-1", evidence: "first fixed" }] }),
-  });
-  assert.equal(r.result.status, "planned");
-  assert.deepEqual(labels(r, "checker-"), ["checker-1", "checker-2", "checker-3"]);
-  assert.equal(labels(r, "revise-01-01").length, 2);
-});
 
 test("G004 a probe warning that could not look does not stop the phase", async () => {
   const w = makeWorld();

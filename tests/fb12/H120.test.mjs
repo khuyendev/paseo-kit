@@ -13,7 +13,7 @@ import { makeTempProject, SHIP_DIR } from "../helpers/temp.mjs";
 import { connectFake } from "../helpers/run.mjs";
 import { createFakeClock } from "../fakes/fake-clock.mjs";
 import { runScript } from "../gsd-flows/host.mjs";
-import { makeWorld, PHASE_DIR } from "../gsd-flows/world.mjs";
+import { makeWorld, PHASE_DIR, plannerResponder } from "../gsd-flows/world.mjs";
 import { CALLER, setup, tick } from "../workflow/helpers.mjs";
 
 const { main } = await import(pathToFileURL(path.join(SHIP_DIR, ".agents/workflows/lib/gsd-flow.mjs")).href);
@@ -119,16 +119,13 @@ function manyDirs(w, n) {
   for (let i = 0; i < n; i++) w.write(`n${i}/f.txt`, "x\n");
 }
 
-test("H121 gsd-plan and gsd-research stop at Preconditions over the block, and carry the advisory under it", async () => {
+test("H121 gsd-research stops at Preconditions over the block; gsd-plan only carries the advisory (upstream plan-phase 5.65)", async () => {
   const stopped = makeWorld();
   manyDirs(stopped, 30);
-  const planStop = await runScript("gsd-plan", { root: stopped.root, args: { phaseDir: PHASE_DIR }, gsd: stopped.gsd, agent: () => { throw new Error("no agent"); } });
-  assert.equal(planStop.calls.length, 0);
-  assert.deepEqual([planStop.result.status, planStop.result.stage], ["needs-owner", "Preconditions"]);
-  assert.equal(planStop.result.answer.verb, "workflow");
-  assert.ok(planStop.result.paths.includes("n0"));
-  assert.equal(planStop.result.advisories.some((a) => a.lane === "map"), true);
-  assert.match(planStop.result.mapDrift.line, /gsd-map-codebase --paths /);
+  const plan = await runScript("gsd-plan", { root: stopped.root, args: { phaseDir: PHASE_DIR }, gsd: stopped.gsd, agent: plannerResponder(stopped) });
+  assert.equal(plan.result.status, "planned", JSON.stringify(plan.result));
+  assert.equal(plan.result.advisories.some((a) => a.lane === "map"), true);
+  assert.match(plan.result.mapDrift.line, /gsd-map-codebase --paths /);
   const researchStop = await runScript("gsd-research", { root: stopped.root, args: { phaseDir: PHASE_DIR }, gsd: stopped.gsd, agent: () => { throw new Error("no agent"); } });
   assert.equal(researchStop.calls.length, 0);
   assert.deepEqual([researchStop.result.status, researchStop.result.stage], ["needs-owner", "Preconditions"]);
@@ -136,11 +133,6 @@ test("H121 gsd-plan and gsd-research stop at Preconditions over the block, and c
   const view = await runScript("gsd-research", { root: stopped.root, args: { phaseDir: PHASE_DIR, view: true }, gsd: stopped.gsd });
   assert.notEqual(view.result.stage, "Preconditions");
   assert.equal(view.result.advisories.some((a) => a.lane === "map"), true);
-  const go = makeWorld();
-  manyDirs(go, 30);
-  const accepted = await runScript("gsd-plan", { root: go.root, args: { phaseDir: PHASE_DIR, staleMapReason: "the map still covers the phase" }, gsd: go.gsd, agent: () => ({ marker: "## OUTLINE COMPLETE" }) });
-  assert.ok(accepted.logs.some((l) => l.includes("stale map accepted: the map still covers the phase")), accepted.logs.join("\n"));
-  assert.notEqual(accepted.result.stage, "Preconditions");
   const warn = makeWorld({ research: false });
   manyDirs(warn, 4);
   warn.write(`${PHASE_DIR}/01-RESEARCH.md`, "research\n");

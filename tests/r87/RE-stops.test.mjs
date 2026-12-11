@@ -58,7 +58,7 @@ const hasAnswer = (text) => /[{,]\s*answer\s*[:,}]/.test(text);
 
 test("RE every needs-owner stop of gsd-plan names its answer", () => {
   const all = stops();
-  assert.ok(all.length >= 35, `found ${all.length} stops; the scan lost some`);
+  assert.ok(all.length >= 15, `found ${all.length} stops; the scan lost some`);
   const missing = all.filter((s) => s.kind !== "ownerStop" && !hasAnswer(s.text)).map((s) => `${s.line}: ${s.lineText.trim().slice(0, 120)}`);
   assert.deepEqual(missing, [], "stops without an answer");
   const helper = all.find((s) => /^const ownerStop = /.test(s.lineText));
@@ -83,7 +83,7 @@ test("RE a checker stop at the cap answers forceProceed with the stuck issues, a
   const answer = shape(r);
   assert.equal(answer.verb, "forceProceed");
   assert.deepEqual(answer.args.forceProceed.issues, [{ plan: "01-01", dimension: "scope_sanity" }, { plan: "01-02", dimension: "key_links" }]);
-  // The answer: the owner's reason with the named issues. The plans are kept, so a new run may accept them (F40).
+  // The answer: the owner's reason with the named issues; a new run keeps the plans and accepts them.
   const ok = await plan(w, { maxCheckIterations: 1, forceProceed: { ...answer.args.forceProceed, reason: "the owner accepts both" } }, stuck);
   assert.equal(ok.result.status, "planned", JSON.stringify(ok.result));
   assert.deepEqual(ok.result.override.accepted.map((x) => [x.plan, x.dimension]), [["01-01", "scope_sanity"], ["01-02", "key_links"]]);
@@ -108,13 +108,19 @@ test("RE the stops before planning answer with the workflow or the args that let
   assert.deepEqual([discuss.verb, /gsd-discuss 01/.test(discuss.command)], ["workflow", true]);
 });
 
-test("RE an owner marker, a skeleton stall and a coverage failure name an owner decision (decide) or a replan", async () => {
-  const marker = shape(await plan(makeWorld(), {}, { outline: () => ({ marker: "## PHASE SPLIT RECOMMENDED", question: "split?" }) }));
+test("RE an owner marker, a checker conflict and a coverage failure name an owner decision (decide) or a revision of the plans", async () => {
+  const marker = shape(await plan(makeWorld(), {}, { planner: () => ({ marker: "## PHASE SPLIT RECOMMENDED", question: "split?" }) }));
   assert.equal(marker.verb, "decide");
-  const stall = shape(await plan(makeWorld(), {}, { "skeleton-": () => ({ issues: [{ plan: "01-01", severity: "blocker", description: "no tracer", target: "outline" }] }) }));
-  assert.equal(stall.verb, "decide");
+  assert.deepEqual(marker.args, { existing: "revise" });
+  const conflict = shape(await plan(makeWorld(), {}, { "checker-": () => ({ issues: [blocker("01-01", "scope_sanity")] }), "revise-": () => ({ marker: "REVISION_CONFLICT" }) }));
+  assert.equal(conflict.verb, "decide");
   const w = makeWorld();
   w.coverage = { passed: false, decisions: { uncovered: ["D-02"] } };
   const coverage = shape(await plan(w));
-  assert.deepEqual([coverage.verb, coverage.args], ["args", { replan: true }]);
+  assert.deepEqual([coverage.verb, coverage.args], ["args", { existing: "revise" }]);
+  const existing = makeWorld();
+  await plan(existing);
+  existing.write(`${PHASE_DIR}/01-CONTEXT.md`, "<decisions>\n- **D-01:** changed\n</decisions>\n");
+  const asked = shape(await plan(existing));
+  assert.deepEqual([asked.verb, asked.args], ["args", { existing: "revise" }]);
 });

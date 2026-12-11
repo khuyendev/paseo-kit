@@ -14,11 +14,10 @@ import { decideVerb, questionsVerb } from "./decisions.mjs";
 import { grantPath } from "./grants.mjs";
 import { haltClear } from "./halts.mjs";
 import { requestClear, sharedClear } from "./owner-answers.mjs";
-import { handoff, outlineCheck, outlineParseVerb, wavesVerb } from "./outline.mjs";
+import { handoff, wavesVerb } from "./handoff.mjs";
 import { checkDependencies, checkOwns, checkSmokeBuilds, coverage, decisionCoverage, failureDirections, planStructure, verifyCommandPaths } from "./plan-checks.mjs";
 import { findPhaseVerb, phaseAdd, phaseComplete, phaseInsert, phaseRemove, planIndex, requirementsVerb, roadmapVerb, uatPassed } from "./phases.mjs";
 import { normPlanId, planIds, readPlan, readPlans, requirePhase } from "./planning.mjs";
-import { ownsAdd, ownsHandover } from "./owns.mjs";
 import { ATTEMPT_KINDS, readAttempt, recordAttempt, revisionsVerb } from "./revisions.mjs";
 import { attachHandEdit, captureBeforeRecord, listHandEdits, recordHandEdit, scanHandEdits } from "./hand-edits.mjs";
 import { stateVerb } from "./state.mjs";
@@ -136,8 +135,8 @@ export const verbHandlers = {
   "accepted.list": { usage: "ph gsd accepted.list <phase>", options: {}, run: (g, a) => acceptedList(g, phaseOf(g, a)) },
   "accepted.confirm": { usage: "ph gsd accepted.confirm <phase> --id <AI-n>[,<AI-m>] --reason <why the plan runs with it>", options: { id: "string", reason: "string" }, run: (g, a, o) => acceptedAnswer(g, phaseOf(g, a), "confirm", o) },
   "accepted.resolve": { usage: "ph gsd accepted.resolve <phase> --id <AI-n>[,<AI-m>] --reason <how it was resolved>", options: { id: "string", reason: "string" }, run: (g, a, o) => acceptedAnswer(g, phaseOf(g, a), "resolve", o) },
-  // Kit feedback 99 F1: an owner decision of planning (owner-answers.json), read by the outline and the planners; no research input.
-  decide: { usage: 'ph gsd decide <phase> --text "<decision>" (--plans <ids> | --outline | --question <n|title>) [--id D-NN]', options: { id: "string", text: "string", plans: "string", outline: "bool", question: "string" }, run: (g, a, o) => decideVerb(g, a[0], o) },
+  // Kit feedback 99 F1: an owner decision of planning (owner-answers.json), read by the planner and the checker; no research input.
+  decide: { usage: 'ph gsd decide <phase> --text "<decision>" [--plans <ids>] [--question <n|title>] [--id D-NN]', options: { id: "string", text: "string", plans: "string", question: "string" }, run: (g, a, o) => decideVerb(g, a[0], o) },
   "verify.plan-structure": {
     usage: "ph gsd verify.plan-structure <phase | path/NN-MM-PLAN.md> [--plans <ids>]",
     options: { plans: "string" },
@@ -161,8 +160,6 @@ export const verbHandlers = {
     },
   },
   // Kit feedback W16: an owns-only answer. Repeat --path for more than one path. A hand-over names both plans and crosses waves.
-  "owns.add": { usage: "ph gsd owns.add <phase> --plan <NN-MM> --path <p> [--path <p>...] --reason <text>", options: { plan: "string", path: "list", reason: "string" }, run: (g, a, o) => ownsAdd(g, phaseOf(g, a), { plan: o.plan, paths: o.path, reason: o.reason }) },
-  "owns.handover": { usage: "ph gsd owns.handover <phase> --from <NN-MM> --to <NN-MM> --path <p> [--path <p>...] --reason <text>", options: { from: "string", to: "string", path: "list", reason: "string" }, run: (g, a, o) => ownsHandover(g, phaseOf(g, a), { from: o.from, to: o.to, paths: o.path, reason: o.reason }) },
   "verify.artifacts": { usage: "ph gsd verify.artifacts <phase | path/NN-MM-PLAN.md> [--plans <ids>]", options: { plans: "string" }, run: (g, a, o) => verifyArtifacts(g, planScope(g, a, o).plans) },
   "verify.key-links": {
     usage: "ph gsd verify.key-links <phase | path/NN-MM-PLAN.md> [--plans <ids>]",
@@ -197,15 +194,6 @@ export const verbHandlers = {
     usage: "ph gsd check.evaluation-scope (--phase <N> | --plan <NN-MM> | --quick <id>) [--since <rev>] [--commits-only] [--max-commits <n>]",
     options: { phase: "string", plan: "string", quick: "string", since: "string", "commits-only": "bool", "max-commits": "string" },
     run: (g, a, o) => evaluationScope(g, { phase: o.phase, plan: o.plan, quick: o.quick, since: o.since, commitsOnly: o["commits-only"], maxCommits: o["max-commits"] ? Number(o["max-commits"]) : undefined }),
-  },
-  "outline.parse": { usage: "ph gsd outline.parse <phase>", options: {}, run: (g, a) => outlineParseVerb(g, phaseOf(g, a)) },
-  "outline.check": {
-    usage: "ph gsd outline.check <phase> [--tracer <bool>] [--plans-per-phase <n>] [--waves-per-phase <n>] [--files-per-plan error|warn] [--inherited-tests error|warn]",
-    options: { tracer: "string", "plans-per-phase": "string", "waves-per-phase": "string", "files-per-plan": "string", "inherited-tests": "string" },
-    run: (g, a, o) => {
-      for (const k of ["files-per-plan", "inherited-tests"]) if (o[k] !== undefined && !["error", "warn"].includes(o[k])) throw fail(`--${k} takes error or warn`);
-      return outlineCheck(g, phaseOf(g, a), { tracer: bool(o.tracer, true), plansPerPhase: Number(o["plans-per-phase"]) || undefined, wavesPerPhase: Number(o["waves-per-phase"]) || undefined, filesPerPlan: o["files-per-plan"], inheritedTests: o["inherited-tests"] });
-    },
   },
   waves: { usage: "ph gsd waves <phase> [--plans <ids>]", options: { plans: "string" }, run: (g, a, o) => wavesVerb(g, phaseOf(g, a), subset(o, phaseOf(g, a))) },
   handoff: { usage: "ph gsd handoff <phase> [--plans <ids>] [--prefix <text>] [--no-tracer-split]", options: { plans: "string", prefix: "string", "no-tracer-split": "bool" }, run: (g, a, o) => handoff(g, phaseOf(g, a), { subset: subset(o, phaseOf(g, a)), prefix: o.prefix, noTracerSplit: o["no-tracer-split"] === true }) },

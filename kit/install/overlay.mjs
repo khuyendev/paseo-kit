@@ -3,8 +3,7 @@
 // config the next run reads. Kit-side only: the CHANGELOG is not installed into projects.
 import fs from "node:fs";
 import path from "node:path";
-import { loadConfig, OVERLAY_REL } from "../../ship/.agents/harness/config.mjs";
-import { workflowArgProblems } from "../../ship/.agents/harness/gsd/workflow-args.mjs";
+import { loadConfig, OVERLAY_REL, retiredOverlayKeys } from "../../ship/.agents/harness/config.mjs";
 import { ConfigError } from "../../ship/.agents/harness/lib/config-schema.mjs";
 import { readJsonIf } from "../../ship/.agents/harness/lib/io.mjs";
 import { sha256 } from "../../ship/.agents/harness/lib/hash.mjs";
@@ -107,18 +106,16 @@ export function addedKeyLines(ctx, baseline) {
   }
 }
 
-// Prints the refused overlay values and the changed keys; returns how many values the next run would refuse.
+// Prints the retired and the changed overlay keys; returns how many values the next run would refuse (none: a retired key loads).
 export function overlayLines(ctx, installedVersion) {
-  let cfg;
   try {
-    cfg = loadConfig(ctx.project);
+    loadConfig(ctx.project);
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
-    ctx.out(`note workflow arguments not checked: ${e.message} (ph doctor names it)`);
+    ctx.out(`note overlay not checked: ${e.message} (ph doctor names it)`);
     return 0;
   }
-  const problems = workflowArgProblems(cfg);
-  for (const p of problems) ctx.out(`problem ${p}`);
+  for (const key of retiredOverlayKeys(ctx.project)) ctx.out(`warning overlay key ${key}: retired by the kit (gsd-plan follows upstream plan-phase); it has no effect, delete it from ${OVERLAY_REL}`);
   const changelog = path.join(ctx.kit.dir, "CHANGELOG.md");
   if (fs.existsSync(changelog)) {
     const overlay = readJsonIf(path.join(ctx.project, OVERLAY_REL), {});
@@ -127,5 +124,5 @@ export function overlayLines(ctx, installedVersion) {
       ctx.out(`warning overlay key ${key}: the CHANGELOG names it in ${where} (since ${installedVersion}); check its value still means what you set`);
     }
   }
-  return problems.length;
+  return 0;
 }

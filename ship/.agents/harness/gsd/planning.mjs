@@ -41,9 +41,6 @@ export const ARTIFACT_KINDS = {
   research: /^(\d+(?:\.\d+)*)-RESEARCH\.md$/,
   verification: /^(\d+(?:\.\d+)*)-VERIFICATION\.md$/,
   uat: /^(\d+(?:\.\d+)*)-UAT\.md$/,
-  outline: /^(\d+(?:\.\d+)*)-PLAN-OUTLINE\.md$/,
-  wiring: /^(\d+(?:\.\d+)*)-WIRING\.md$/,
-  "outline-review": /^(\d+(?:\.\d+)*)-OUTLINE-REVIEW\.md$/,
 };
 
 export function artifactKind(name) {
@@ -159,7 +156,7 @@ export function parseTasks(body) {
 }
 
 // The file a <shared_changes> line changes: its leading `path:` (`lib/main.dart: import x`). One rule for the parser, the
-// handoff (`outline.mjs` sharedChangePaths) and the checker. A URL (`https://…`) is not a path.
+// handoff (`handoff.mjs` sharedChangePaths) and the checker. A URL (`https://…`) is not a path.
 const SHARED_LINE_PATH = /^\s*(?:[-*]\s+)?`?([^\s:`]+\.[A-Za-z0-9]+|[^\s:`]*\/[^\s:`]+)`?\s*:/;
 export function sharedLinePath(line) {
   const text = String(line ?? "");

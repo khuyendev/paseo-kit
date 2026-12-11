@@ -10,25 +10,16 @@ import { done, fail, none, nowIso, readIf, rel, withFileLock } from "./common.mj
 import { loadAgentDef } from "../runtime/agents.mjs";
 import { isInside } from "../lib/paths.mjs";
 import { headOf } from "./git.mjs";
-import { normPlanId, phaseFile, planPath, planIds, readPlan } from "./planning.mjs";
-import { manifestEntryFreeze, manifestFreezeText } from "./manifest.mjs";
-import { readOutline } from "./outline.mjs";
+import { phaseFile, planPath, planIds } from "./planning.mjs";
 import { loadRequirements } from "./requirements.mjs";
 import { loadRoadmap, roadmapPhase, sectionContent } from "./roadmap.mjs";
 
 const RESEARCHER = "gsd-phase-researcher";
 export const RESEARCH_FRAGMENT = ".agents/gsd/upstream/capabilities/research/fragments/plan-pre.md";
-export const FIXED_KEYS = new Set(["research", "inputs", "freeze", "skeleton", "plans", "checked", "checkedbody", "handoff"]);
-
-// Kit feedback 76: a plan's content without the write sets (`owns`, `files_modified`), so a recheck can tell an edit of the write sets from an
-// edit of what the plan says. A plan whose frontmatter does not parse is its whole text.
-function planContent(phase, id) {
-  const p = readPlan(phase, id);
-  if (!p) return null;
-  if (p.error) return p.text;
-  const { owns, files_modified, ...rest } = p.fm;
-  return JSON.stringify([rest, p.body]);
-}
+// research: what gsd-research read; plans: what the planner wrote (the plan files) and what it wrote them from (CONTEXT, the
+// research report, the owner's decisions, the validation strategy); checked: the same, as the passing plan check judged it;
+// handoff: the same, as the handoff was written from it.
+export const FIXED_KEYS = new Set(["research", "plans", "checked", "handoff"]);
 
 // An agent's effective role text: its definition plus every include, resolved as prompt assembly resolves
 // them, so an edited or added include changes the research revision (INV-22). A definition that does not load
@@ -80,51 +71,22 @@ export function keyFiles(g, phase, key) {
     const file = inPhase(`${phase.padded}-RESEARCH.md`);
     return { label: file.label, text: reportContent(readIf(file.abs)) };
   };
-  // Kit feedback 99 F1: the owner's decisions (`ph gsd decide`) are no research input. The outline ones join the inputs key (so the
-  // outline and, through freeze, the plans), a plan's own ones its plan key only; no part without a decision, so old records hold.
-  const decided = (part, pick) => {
-    const list = decisionsOf(phase.dir).filter(pick).map(({ decision, plans, outline, text }) => ({ decision, plans, outline, text }));
-    return list.length ? [{ label: `decisions:${part}`, text: JSON.stringify(list) }] : [];
+  // Kit feedback 99 F1: the owner's decisions (`ph gsd decide`) are no research input; every decision is a planning input.
+  const decided = () => {
+    const list = decisionsOf(phase.dir).map(({ decision, plans, text }) => ({ decision, plans, text }));
+    return list.length ? [{ label: "decisions", text: JSON.stringify(list) }] : [];
   };
-  const inputs = () => [...research(), report(), ...decided("outline", (d) => d.outline)];
   // Kit feedback 70: the strategy file the flow rendered, as the research digest it was rendered from; a hand-written file or a
-  // later edit by validate-phase is no input. Only the checker's verdict (8e) depends on it, so it joins the plan keys, not inputs.
+  // later edit by validate-phase is no input.
   const validation = () => {
     const file = inPhase(`${phase.padded}-VALIDATION.md`);
     const source = markerDigest(readIf(file.abs));
     return source ? [{ label: file.label, text: `validation-source ${source}` }] : [];
   };
-  // Kit feedback 67: the contract-owner parts of a structured manifest (signatures, their history) are not part of the frozen skeleton's identity.
-  const manifestKey = () => {
-    const file = inPhase(`${phase.padded}-PLAN-OUTLINE.manifest.json`);
-    const text = readIf(file.abs);
-    const stable = manifestFreezeText(text);
-    return stable === text ? file : { label: file.label, text: stable };
-  };
-  const freeze = () => [...inputs(), inPhase(`${phase.padded}-PLAN-OUTLINE.md`), manifestKey(), inPhase(`${phase.padded}-WIRING.md`)];
-  // G009: the skeleton lanes (lens, model, effort, lens texts) are written by gsd-plan beside the outline; the reviewer
-  // definition is hashed here, since the freeze key covers the outline and wiring only.
-  const skeleton = () => [inPhase(`${phase.padded}-SKELETON-LANES.json`), ...roleFiles(g, g.cfg.adapter.agents?.skeleton_lane ?? "gsd-skeleton-reviewer").map((p) => harness(p))];
-  const allPlans = () => [...freeze(), ...validation(), ...planIds(phase).map((id) => code(rel(g.codeRoot, planPath(phase, id))))];
-  // A plan's own part of the skeleton: its outline row, its manifest entry as the freeze key hashes it, and the WIRING lines its planner
-  // is shown. Upstream chunked planning keeps a written plan on a rerun, so a plan key holds only this part, the plan file and the
-  // decisions naming the plan: another plan's row, CONTEXT, the research or a setting does not plan it again (the checker judges it).
-  const entry = (id) => {
-    const o = readOutline(phase);
-    const row = (o.rows ?? []).find((r) => normPlanId(r.id) === normPlanId(id)) ?? null;
-    const own = (o.manifest?.plans ?? []).find((p) => p && typeof p.id === "string" && normPlanId(p.id) === normPlanId(id)) ?? null;
-    const wiring = (readIf(phaseFile(phase, "WIRING.md")) ?? "").split(/\r?\n/).filter((l) => l.includes(row?.id ?? id)).slice(0, 40);
-    return { label: `entry:${id}`, text: row || own ? JSON.stringify([row, own ? manifestEntryFreeze(own) : null, wiring]) : null };
-  };
+  const allPlans = () => [...research(), report(), ...decided(), ...validation(), ...planIds(phase).map((id) => code(rel(g.codeRoot, planPath(phase, id))))];
   if (key === "research") return research();
-  if (key === "inputs") return inputs();
-  if (key === "freeze") return freeze();
-  if (key === "skeleton") return skeleton();
   if (key === "plans" || key === "checked" || key === "handoff") return allPlans();
-  if (key === "checkedbody") return [...freeze(), ...planIds(phase).map((id) => ({ label: rel(g.codeRoot, planPath(phase, id)), text: planContent(phase, id) }))];
-  const m = /^plan:(.+)$/.exec(key);
-  if (m) return [entry(m[1]), code(rel(g.codeRoot, planPath(phase, m[1]))), ...decided(m[1], (d) => d.plans.includes(m[1]))];
-  throw fail(`unknown revisions key ${key} (research, inputs, freeze, skeleton, plan:<id>, plans, checked, checkedbody, handoff)`);
+  throw fail(`unknown revisions key ${key} (research, plans, checked, handoff)`);
 }
 
 function digestOf(entry) {
@@ -138,7 +100,7 @@ function digestOf(entry) {
 }
 
 // The digest of each part of a key, in hash order: its files (deduplicated, sorted), this phase's ROADMAP section without its
-// generated block (not for a plan key, which holds only the plan's own part), and the settings digest. A record keeps the parts, so
+// generated block, and the settings digest. A record keeps the parts, so
 // a check can name the part that changed (F40).
 export function keyParts(g, phase, key, settings = null) {
   const seen = new Map();
@@ -149,10 +111,8 @@ export function keyParts(g, phase, key, settings = null) {
   }
   const labels = [...seen.keys()].sort();
   const parts = labels.map((label) => [label, digestOf(seen.get(label))]);
-  if (!key.startsWith("plan:")) {
-    const section = roadmapPhase(loadRoadmap(g.codeRoot, g.cfg), phase.number)?.section ?? null;
-    parts.push(["roadmap", section === null ? "missing" : textDigest(sectionContent(section))]);
-  }
+  const section = roadmapPhase(loadRoadmap(g.codeRoot, g.cfg), phase.number)?.section ?? null;
+  parts.push(["roadmap", section === null ? "missing" : textDigest(sectionContent(section))]);
   if (settings !== null) parts.push(["settings", settings]);
   const skipped = [...outside].filter((label) => !seen.has(label)).sort();
   return { parts, files: labels, skipped };
@@ -181,33 +141,24 @@ const revisionsFile = (phase) => path.join(phase.dir, "revisions.json");
 
 export const readRevisions = (phase) => readJsonIf(revisionsFile(phase), null) ?? { v: 1, keys: {}, lists: {} };
 
-// The keys the workflows check with `--settings`, by the digest they pass (gsd-plan `settingsDigest`): a record of one of them
-// without a settings part never matches that check (kit feedback 73).
-const settingsFamily = (key) => (key === "freeze" || key === "checked" ? key : key.startsWith("plan:") ? "plan" : null);
+// The keys gsd-plan checks with `--settings` (its `settingsDigest`): a record of one of them without a settings part never matches
+// that check (kit feedback 73).
+const settingsFamily = (key) => (key === "plans" || key === "checked" ? key : null);
 
-// The digest a record without --settings reuses: the key's previous record, else the digest the last gsd-plan run of the phase
-// checked this family with (plan-progress.json, written only by its plan-run verb; kit feedback 73, 87), else the newest record of
-// its family (every plan key carries the planner's digest). The digest is the workflow's, and a hand edit changes no setting, so the
-// old one stays exact.
-function inheritedSettings(data, key, phase) {
-  const family = settingsFamily(key);
-  if (family === null) return null;
+// The digest a record without --settings reuses: the key's previous record. The digest is the workflow's, and a hand edit changes
+// no setting, so the old one stays exact.
+function inheritedSettings(data, key) {
+  if (settingsFamily(key) === null) return null;
   const own = data.keys[key]?.parts?.settings;
-  if (own) return { digest: own, source: "previous record" };
-  const run = readJsonIf(path.join(phase.dir, "plan-progress.json"), null)?.settings?.[family];
-  if (typeof run === "string" && run) return { digest: run, source: "the last gsd-plan run (plan-progress.json)" };
-  const sibling = Object.entries(data.keys)
-    .filter(([k, v]) => k !== key && settingsFamily(k) === family && v.parts?.settings)
-    .sort((a, b) => String(b[1].at).localeCompare(String(a[1].at)))[0];
-  return sibling ? { digest: sibling[1].parts.settings, source: `record of ${sibling[0]}` } : null;
+  return own ? { digest: own, source: "previous record" } : null;
 }
 
 export function recordRevision(g, phase, key, settings = null) {
   const explicit = settings !== null;
-  const inherited = explicit ? null : inheritedSettings(readRevisions(phase), key, phase);
+  const inherited = explicit ? null : inheritedSettings(readRevisions(phase), key);
   if (inherited) settings = inherited.digest;
   const warnings = [];
-  if (!explicit && !inherited && settingsFamily(key) !== null) warnings.push(`${key} recorded without a settings part: the workflow checks it with --settings, so its next run counts the record changed and plans it again; pass --settings <digest> (the settings part of another ${settingsFamily(key) === "plan" ? "plan:<id>" : key} record in revisions.json) or let the flow record it`);
+  if (!explicit && !inherited && settingsFamily(key) !== null) warnings.push(`${key} recorded without a settings part: the workflow checks it with --settings, so its next run counts the record changed and plans it again; pass --settings <digest> (the settings part of an earlier ${key} record in revisions.json) or let the flow record it`);
   const { parts, files, skipped } = keyParts(g, phase, key, settings);
   const hash = hashOf(parts);
   const head = headOf(g.codeRoot);
@@ -224,55 +175,14 @@ export function recordRevision(g, phase, key, settings = null) {
   return { key, hash, files: files.length, skipped, head, settings: settings === null ? null : { digest: settings, source: explicit ? "argument" : inherited.source }, ...(warnings.length ? { warnings } : {}) };
 }
 
-// Kit feedback W15, W16: a manifest edit that is not an outline change (an added symbol, an owns add or hand-over).
-// Drop the named plans' keys so they are planned again. Re-record freeze and the other plan keys only when the edit
-// moved their hash (a legacy manifest, hashed as written), so the outline and the skeleton review stay either way.
-export function acceptManifestEdit(g, phase, planIds) {
-  const drop = new Set();
-  for (const id of asPlanIds(planIds)) { drop.add(`plan:${id}`); drop.add(`plan:${normPlanId(id)}`); }
-  let existed = [];
-  withFileLock(`${revisionsFile(phase)}.lock`, () => {
-    const data = readRevisions(phase);
-    existed = Object.keys(data.keys);
-    let changed = false;
-    for (const key of drop) if (data.keys[key]) { delete data.keys[key]; changed = true; }
-    if (!changed) return;
-    const used = new Set(Object.values(data.keys).map((k) => k.list));
-    for (const id of Object.keys(data.lists)) if (!used.has(id)) delete data.lists[id];
-    writeJsonAtomic(revisionsFile(phase), data);
-  });
-  const refresh = existed.filter((k) => !drop.has(k) && (k === "freeze" || k.startsWith("plan:")));
-  const rerecorded = [];
-  for (const key of refresh) {
-    if (checkRevision(g, phase, key).same) continue;
-    recordRevision(g, phase, key);
-    rerecorded.push(key);
-  }
-  return { dropped: existed.filter((k) => drop.has(k)), rerecorded };
-}
-const asPlanIds = (ids) => [...new Set((Array.isArray(ids) ? ids : []).map((id) => String(id ?? "").trim()).filter(Boolean))];
-
-// A plan record of the previous kit held the whole freeze key and the planner's settings, not the plan's own entry part. It holds
-// while the plan file, its decisions, the outline and the manifest are as recorded (what a plan's own part was cut from), whatever
-// the CONTEXT, research or settings did; the workflow records the plan again in the new form. null: not such a record.
-function legacyPlanHolds(g, phase, key, recorded) {
-  const id = /^plan:(.+)$/.exec(key)?.[1];
-  if (!id || !recorded?.parts || Object.hasOwn(recorded.parts, `entry:${id}`)) return null;
-  const now = new Map([...keyParts(g, phase, "freeze").parts, ...keyParts(g, phase, key).parts]);
-  const inPhase = (name) => rel(g.codeRoot, path.join(phase.dir, name));
-  const labels = [rel(g.codeRoot, planPath(phase, id)), `decisions:${id}`, inPhase(`${phase.padded}-PLAN-OUTLINE.md`), inPhase(`${phase.padded}-PLAN-OUTLINE.manifest.json`)];
-  return labels.every((label) => recorded.parts[label] === now.get(label));
-}
-
 export function checkRevision(g, phase, key, settings = null) {
   const recorded = readRevisions(phase).keys[key];
   if (!recorded) throw none(`revisions key ${key} was never recorded`, { key });
   const { parts, skipped } = keyParts(g, phase, key, settings);
   const hash = hashOf(parts);
   const head = headOf(g.codeRoot);
-  const legacy = hash === recorded.hash ? null : legacyPlanHolds(g, phase, key, recorded);
-  const same = hash === recorded.hash || legacy === true;
-  return { key, same, ...(legacy !== null ? { legacy: true } : {}), recorded: recorded.hash, current: hash, changed: legacy === true ? [] : changedParts(recorded, parts), skipped, headChanged: recorded.head !== head, recordedHead: recorded.head, head };
+  const same = hash === recorded.hash;
+  return { key, same, recorded: recorded.hash, current: hash, changed: changedParts(recorded, parts), skipped, headChanged: recorded.head !== head, recordedHead: recorded.head, head };
 }
 
 export function revisionsVerb(g, sub, phase, key, settings = null) {
@@ -293,9 +203,7 @@ export function revisionsVerb(g, sub, phase, key, settings = null) {
     return done({ key, ...k, files: data.lists[k.list] ?? [] });
   }
   if (!Object.keys(data.keys).length) throw none("no revisions recorded");
-  // `form: previous`: a plan record of the previous kit (no entry part), which gsd-plan renews while it holds (legacyPlanHolds).
-  const previous = (k, v) => k.startsWith("plan:") && v.parts && !Object.hasOwn(v.parts, `entry:${k.slice(5)}`);
-  return done({ keys: Object.fromEntries(Object.entries(data.keys).map(([k, v]) => [k, { hash: v.hash, at: v.at, head: v.head, files: (data.lists[v.list] ?? []).length, ...(previous(k, v) ? { form: "previous" } : {}) }])) });
+  return done({ keys: Object.fromEntries(Object.entries(data.keys).map(([k, v]) => [k, { hash: v.hash, at: v.at, head: v.head, files: (data.lists[v.list] ?? []).length }])) });
 }
 
 const need = (key) => {

@@ -14,111 +14,100 @@ import { meta } from "../workflow/helpers.mjs";
 
 const PLAN1 = `${P1}/01-01-PLAN.md`;
 const PLAN2 = `${P1}/01-02-PLAN.md`;
-const OUTLINE = `${P1}/01-PLAN-OUTLINE.md`;
+const REPORT = `${P1}/01-RESEARCH.md`;
 const rec = (p, key, ...more) => gsd(p, ["revisions", "record", "1", key, ...more]);
 const chk = (p, key, ...more) => gsd(p, ["revisions", "check", "1", key, ...more]);
 const scan = (p) => gsd(p, ["hand-edit", "scan", "1"]);
 const logEdit = (p, ref, category, note = "fixed by hand", env) => gsd(p, ["hand-edit", "record", "1", ref, "--category", category, "--note", note], env ? { env } : {});
 const settingsOf = (p, key) => p.readJson(`${P1}/revisions.json`).keys[key].parts.settings;
-const proj = () => project({ files: { [PLAN1]: plan({ id: "01" }), [PLAN2]: plan({ id: "02", files: "[src/b.js]", owns: "[\"Path:src/b.js\"]" }), [OUTLINE]: "# outline\n" } });
+const proj = () => project({ files: { [PLAN1]: plan({ id: "01" }), [PLAN2]: plan({ id: "02", files: "[src/b.js]", owns: "[\"Path:src/b.js\"]" }), [REPORT]: "# research\n" } });
 const workflowEnv = () => testEnv({ PASEO_HARNESS_WORKFLOW_RUN: "wf_test" });
 
 // ---- 73 ----
 
-test("P68 a hand record of a plan keeps the settings digest of its previous record, so the workflow's check still matches", async () => {
+test("P68 a hand record of the plans keeps the settings digest of its previous record, so the workflow's check still matches", async () => {
   const p = proj();
-  await rec(p, "plan:01-01", "--settings", "S-plan");
+  await rec(p, "plans", "--settings", "S-plan");
   p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
-  assert.equal((await chk(p, "plan:01-01", "--settings", "S-plan")).code, 1, "the edit moves the hash");
-  const r = await rec(p, "plan:01-01");
+  assert.equal((await chk(p, "plans", "--settings", "S-plan")).code, 1, "the edit moves the hash");
+  const r = await rec(p, "plans");
   assert.equal(r.code, 0);
   assert.deepEqual(r.json.settings, { digest: "S-plan", source: "previous record" });
   assert.equal(r.json.warnings, undefined);
-  assert.equal(settingsOf(p, "plan:01-01"), "S-plan");
-  assert.equal((await chk(p, "plan:01-01", "--settings", "S-plan")).code, 0, "the next run keeps the hand-edited plan");
-});
-
-test("P68 a plan never recorded takes the digest of another plan record; a settings change by --settings still wins", async () => {
-  const p = proj();
-  await rec(p, "plan:01-01", "--settings", "S-plan");
-  const r = await rec(p, "plan:01-02");
-  assert.deepEqual(r.json.settings, { digest: "S-plan", source: "record of plan:01-01" });
-  assert.equal((await chk(p, "plan:01-02", "--settings", "S-plan")).code, 0);
-  const explicit = await rec(p, "plan:01-02", "--settings", "S-new");
+  assert.equal(settingsOf(p, "plans"), "S-plan");
+  assert.equal((await chk(p, "plans", "--settings", "S-plan")).code, 0, "the next run keeps the hand-edited plan");
+  const explicit = await rec(p, "plans", "--settings", "S-new");
   assert.deepEqual(explicit.json.settings, { digest: "S-new", source: "argument" });
-  assert.equal(settingsOf(p, "plan:01-02"), "S-new");
 });
 
-test("P68 freeze and checked keep their own digest; keys without settings get none and no warning", async () => {
+test("P68 plans and checked keep their own digest; keys without settings get none and no warning", async () => {
   const p = proj();
-  await rec(p, "freeze", "--settings", "S-freeze");
+  await rec(p, "plans", "--settings", "S-plans");
   await rec(p, "checked", "--settings", "S-checked");
-  assert.equal((await rec(p, "freeze")).json.settings.digest, "S-freeze");
+  assert.equal((await rec(p, "plans")).json.settings.digest, "S-plans");
   assert.equal((await rec(p, "checked")).json.settings.digest, "S-checked");
-  const inputs = await rec(p, "inputs");
-  assert.equal(inputs.json.settings, null);
-  assert.equal(inputs.json.warnings, undefined);
-  assert.equal(inputs.err.length, 0);
-  assert.equal(p.readJson(`${P1}/revisions.json`).keys.inputs.parts.settings, undefined);
+  for (const key of ["research", "handoff"]) {
+    const r = await rec(p, key);
+    assert.equal(r.json.settings, null, key);
+    assert.equal(r.json.warnings, undefined, key);
+    assert.equal(r.err.length, 0, key);
+    assert.equal(p.readJson(`${P1}/revisions.json`).keys[key].parts.settings, undefined, key);
+  }
 });
 
-test("P68 a plan record with no digest anywhere warns that the workflow's check will not match", async () => {
+test("P68 a plans record with no digest anywhere warns that the workflow's check will not match", async () => {
   const p = proj();
-  const r = await rec(p, "plan:01-01");
+  const r = await rec(p, "plans");
   assert.equal(r.code, 0);
   assert.equal(r.json.settings, null);
-  assert.match(r.json.warnings[0], /plan:01-01 recorded without a settings part.*--settings/);
-  assert.ok(r.err.some((l) => /warning: plan:01-01 recorded without a settings part/.test(l)));
-  assert.equal((await chk(p, "plan:01-01", "--settings", "S-plan")).code, 1);
+  assert.match(r.json.warnings[0], /plans recorded without a settings part.*--settings/);
+  assert.ok(r.err.some((l) => /warning: plans recorded without a settings part/.test(l)));
+  assert.equal((await chk(p, "plans", "--settings", "S-plan")).code, 1);
 });
 
 // ---- 68: detection ----
 
 test("P68 a hand revisions record keeps the plan edit as a pending hand edit; owner inputs and workflow records do not", async () => {
   const p = proj();
-  await rec(p, "plan:01-01", "--settings", "S");
-  await rec(p, "inputs");
+  await rec(p, "plans", "--settings", "S");
   p.write(`${P1}/01-CONTEXT.md`, "<decisions>\n- **D-01:** owner changed it\n</decisions>\n");
-  p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
-  await rec(p, "inputs");
+  await rec(p, "plans");
   assert.equal(fs.existsSync(path.join(p.root, P1, "hand-edits.json")), false, "an owner input is no hand fix");
-  const r = await rec(p, "plan:01-01");
+  p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
+  const r = await rec(p, "plans");
   assert.equal(r.code, 0);
   const edits = p.readJson(`${P1}/hand-edits.json`).edits;
   assert.equal(edits.length, 1);
-  assert.deepEqual({ id: edits[0].id, key: edits[0].key, kind: edits[0].kind, files: edits[0].files, category: edits[0].category }, { id: "HE-1", key: "plan:01-01", kind: "plan", files: [PLAN1], category: null });
+  assert.deepEqual({ id: edits[0].id, key: edits[0].key, kind: edits[0].kind, files: edits[0].files, category: edits[0].category }, { id: "HE-1", key: "plans", kind: "plan", files: [PLAN1], category: null });
   // The same change recorded by a workflow run is the flow's own write.
   p.write(PLAN2, `${plan({ id: "02" })}\nplanner revision\n`);
-  await rec(p, "plan:01-02", "--settings", "S");
-  p.write(PLAN2, `${plan({ id: "02" })}\nplanner revision 2\n`);
-  await gsd(p, ["revisions", "record", "1", "plan:01-02", "--settings", "S"], { env: workflowEnv() });
+  await gsd(p, ["revisions", "record", "1", "plans", "--settings", "S"], { env: workflowEnv() });
   assert.equal(p.readJson(`${P1}/hand-edits.json`).edits.length, 1);
 });
 
 test("P68 gsd.review_metrics false keeps a hand record from writing the log", async () => {
   const p = project({ files: { [PLAN1]: plan({ id: "01" }) }, overlay: { gsd: { review_metrics: false } } });
-  await rec(p, "plan:01-01", "--settings", "S");
+  await rec(p, "plans", "--settings", "S");
   p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
-  await rec(p, "plan:01-01");
+  await rec(p, "plans");
   assert.equal(fs.existsSync(path.join(p.root, P1, "hand-edits.json")), false);
 });
 
 test("P68 scan lists a plan and an artifact changed since their record once, and an owned file changed since its transfer", async () => {
-  const p = project({ files: { [PLAN1]: plan({ id: "01" }), [OUTLINE]: "# outline\n", "src/a.js": "v1\n" } });
-  await rec(p, "freeze", "--settings", "S");
-  await rec(p, "plan:01-01", "--settings", "S");
+  const p = project({ files: { [PLAN1]: plan({ id: "01" }), [REPORT]: "# research\n", "src/a.js": "v1\n" } });
+  await rec(p, "plans", "--settings", "S");
   await rec(p, "checked", "--settings", "S");
   const none = await scan(p);
   assert.deepEqual({ code: none.code, pending: none.json.pending, new: none.json.new }, { code: 0, pending: [], new: 0 });
   p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
-  p.write(OUTLINE, "# outline\nhand fix\n");
+  p.write(REPORT, "# research\nhand fix\n");
   const first = await scan(p);
   assert.equal(first.json.new, 2);
   const byFile = Object.fromEntries(first.json.pending.map((e) => [e.files[0], e]));
-  assert.equal(byFile[PLAN1].key, "plan:01-01", "a plan is claimed by its own key, not by checked");
+  assert.equal(byFile[PLAN1].key, "plans", "a plan is claimed by the plans key before checked");
   assert.equal(byFile[PLAN1].kind, "plan");
-  assert.equal(byFile[OUTLINE].key, "freeze");
-  assert.equal(byFile[OUTLINE].kind, "artifact");
+  assert.equal(byFile[REPORT].key, "plans");
+  assert.equal(byFile[REPORT].kind, "artifact");
   assert.match(first.json.ask, /hand-edit record 01 <id> --category contract-drift\|wrong-api\|owns-reach\|test-fixture\|other/);
   const again = await scan(p);
   assert.equal(again.json.new, 0);
@@ -136,11 +125,10 @@ test("P68 scan lists a plan and an artifact changed since their record once, and
 // ---- 68: the cause log ----
 
 test("P68 hand-edit record answers an edit by id, key or file, and refuses a bad category, an empty or multi-line note", async () => {
-  const p = project({ files: { [PLAN1]: plan({ id: "01" }), [OUTLINE]: "# outline\n" } });
-  await rec(p, "freeze", "--settings", "S");
-  await rec(p, "plan:01-01", "--settings", "S");
+  const p = project({ files: { [PLAN1]: plan({ id: "01" }), [REPORT]: "# research\n" } });
+  await rec(p, "plans", "--settings", "S");
+  p.write(REPORT, "# research\nhand fix\n");
   p.write(PLAN1, `${plan({ id: "01" })}\nhand fix\n`);
-  p.write(OUTLINE, "# outline\nhand fix\n");
   await scan(p);
   assert.equal((await logEdit(p, "HE-1", "typo")).code, 1);
   assert.equal((await gsd(p, ["hand-edit", "record", "1", "HE-1", "--category", "wrong-api"])).code, 1, "no note");
@@ -148,14 +136,14 @@ test("P68 hand-edit record answers an edit by id, key or file, and refuses a bad
   const byId = await logEdit(p, "HE-1", "contract-drift", "03-07 read a removed path");
   assert.equal(byId.code, 0);
   assert.deepEqual({ logged: byId.json.logged, category: byId.json.category, count: byId.json.count }, { logged: ["HE-1"], category: "contract-drift", count: 1 });
-  const byKey = await logEdit(p, "plan:01-01", "other", "plan wording");
+  const byKey = await logEdit(p, REPORT, "other", "research wording");
   assert.deepEqual(byKey.json.logged, ["HE-2"]);
   const again = await logEdit(p, "HE-1", "other");
   assert.equal(again.code, 1);
   assert.match(again.json?.error ?? again.err.join(" "), /already logged/);
   const list = await gsd(p, ["hand-edit", "list", "1"]);
   assert.equal(list.json.pending, 0);
-  assert.deepEqual(list.json.edits.map((e) => [e.id, e.category, e.note]), [["HE-1", "contract-drift", "03-07 read a removed path"], ["HE-2", "other", "plan wording"]]);
+  assert.deepEqual(list.json.edits.map((e) => [e.id, e.category, e.note]), [["HE-1", "contract-drift", "03-07 read a removed path"], ["HE-2", "other", "research wording"]]);
   assert.equal((await scan(p)).json.pending.length, 0, "an answered edit is not asked again");
 });
 

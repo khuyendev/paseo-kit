@@ -27,6 +27,6 @@ test("TI the shipped compositions without the block still have every verb call c
   const r = checkCompositionVerbs(SHIP_DIR);
   assert.equal(r.scripts, 9);
   // THIN stage 3: the verb calls of gsd-execute's shared steps moved into the kit step library (harness/workflow/steps.mjs).
-  assert.ok(r.calls > 150, JSON.stringify(r));
+  assert.ok(r.calls > 120, JSON.stringify(r)); // gsd-plan follows upstream plan-phase with one planner (owner 2026-12-11)
   assert.deepEqual(r.problems, []);
 });

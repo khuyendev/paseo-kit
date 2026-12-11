@@ -113,8 +113,8 @@ export function kitHelpers({ shell, agent, parallel }) {
   const FLOW = ".agents/workflows/lib/gsd-flow.mjs";
   const PHASE_DIR_RE = /^\.planning\/phases\/\d+(\.\d+)?-[a-z0-9-]+$/;
   const lastJson = (text) => { try { return JSON.parse(String(text).trim().split(/\r?\n/).pop()); } catch { return null; } };
-  // A verb prints its JSON on one last line; shell() keeps only the last 20000 characters by default, which cut the line of
-  // `outline parse` for a 12-plan phase (23 KB) and made the outline look incomplete. Keep the whole output.
+  // A verb prints its JSON on one last line; shell() keeps only the last 20000 characters by default, which cut the line of a
+  // large verb answer (23 KB for a 12-plan phase) and made it unreadable. Keep the whole output.
   const VERB_TAIL_CHARS = 4000000;
   // GSDF-03: the one verb helper; JSON goes on stdin, only validated values reach the argv.
   async function run(argv, input) {

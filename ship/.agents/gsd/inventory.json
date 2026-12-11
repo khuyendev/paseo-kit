@@ -12,7 +12,7 @@
       ],
       "overlay": ".agents/gsd/overlays/gsd-planner.md",
       "model": "pro",
-      "description": "Creates GSD phase plans (PLAN.md files with tasks, waves, must_haves) for one phase or one plan of an outline.",
+      "description": "Creates GSD phase plans (PLAN.md files with tasks, waves, must_haves) for one phase.",
       "include": [
         ".agents/gsd/overlays/kit-core.md",
         ".agents/gsd/overlays/gsd-planner.md",
@@ -933,13 +933,6 @@
     {
       "installed": ".agents/gsd/overlays/gsd-code-fixer.md",
       "kind": "reference",
-      "source": "kit-authored",
-      "transformations": [],
-      "overlay": null
-    },
-    {
-      "installed": ".agents/agents/gsd-skeleton-reviewer.md",
-      "kind": "agent",
       "source": "kit-authored",
       "transformations": [],
       "overlay": null

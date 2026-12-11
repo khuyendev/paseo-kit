@@ -93,6 +93,6 @@ test("F50 gsd-plan runs the smoke builds only with a declared target, and a pass
   const r = await runScript("gsd-plan", { root: w.root, args: { phaseDir: PHASE_DIR }, gsd: w.gsd, agent: plannerResponder(w) });
   assert.equal(r.result.status, "planned");
   assert.equal(w.gsd.callsOf("handoff").length, 1);
-  assert.ok(r.logs.includes("phase Smoke build") && r.logs.includes("phase Outline"));
+  assert.ok(r.logs.includes("phase Smoke build") && r.logs.includes("phase Plan"));
   assert.match(fs.readFileSync(path.join(SHIP_DIR, ".agents", "workflows", "gsd-plan.js"), "utf8").slice(0, 800), /\{ title: "Smoke build" \}/);
 });

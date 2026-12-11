@@ -157,7 +157,7 @@ test("O66C default verify_mode phase is unchanged: one verifier, the roadmap is 
   const lines = r.calls[0].prompt.split("\n\n");
   assert.deepEqual(lines.slice(0, 5), [
     "Verify phase 01 against its goal. Write .planning/phases/01-core/01-VERIFICATION.md (status passed|gaps_found|human_needed) and do not commit.",
-    "Read: the phase PLAN files and SUMMARY files (claims, not proof), .planning/ROADMAP.md, .planning/REQUIREMENTS.md, the phase CONTEXT and WIRING when present, the previous report when present, and the gate evidence below.",
+    "Read: the phase PLAN files and SUMMARY files (claims, not proof), .planning/ROADMAP.md, .planning/REQUIREMENTS.md, the phase CONTEXT, the previous report when present, and the gate evidence below.",
     "Gate evidence (current; proof of what ran): none",
     "Do not rerun anything: no build, no tests, no commands with side effects.",
     `Put these fingerprint fields in the report frontmatter verbatim: covered_files: ${JSON.stringify(fingerprint(w.root, requirePhase(w.root, PHASE_DIR), []).covered_files)}, covered_digest: ${fingerprint(w.root, requirePhase(w.root, PHASE_DIR), []).covered_digest}`,

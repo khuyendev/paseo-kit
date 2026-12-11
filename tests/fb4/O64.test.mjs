@@ -30,18 +30,11 @@ const record = (w, stage, runId = RUN) => JSON.parse(w.read(`${PHASE_DIR}/prerev
 const fates = (rec) => Object.fromEntries(rec.findings.map((f) => [f.id, [f.fate, f.confirmed]]));
 const ids = (p) => [...p.matchAll(/"id":"(C[\d-]+)"/g)].map((m) => m[1]);
 
-// A skeleton lane with one blocker its resolution check confirms, one warning and one info note; a checker blocker a later
-// checker lists resolved, and a warning.
-const skeletonAndChecker = () => ({
-  "skeleton-L1": () => ({ issues: [
-    { plan: "01-01", dimension: "fidelity-scope", severity: "blocker", required_property: "covers R-1", description: "b1", target: "outline" },
-    { plan: "01-02", dimension: "naming", severity: "warning", description: "w1", target: "outline" },
-    { severity: "info", description: "i1" },
-  ] }),
-  "resolve-L1": () => ({ resolved: [{ id: "L1-1", evidence: "the revision covers R-1" }] }),
+// A checker blocker and a warning the revision answers: the next check raises neither (upstream counts BLOCKER and WARNING).
+const checkerScenario = () => ({
   "checker-": (p, o) => (o.label === "checker-1"
-    ? { issues: [{ plan: "01-01", dimension: "task_completeness", severity: "blocker", required_property: "verify step", description: "c1" }, { plan: "01-02", dimension: "scope", severity: "warning", required_property: "files", description: "cw" }] }
-    : { issues: [], resolved: [{ id: "open-1", evidence: "added" }] }),
+    ? { issues: [{ plan: "01-01", dimension: "task_completeness", severity: "blocker", required_property: "verify step", description: "c1" }, { plan: "01-02", dimension: "scope", severity: "warning", required_property: "files", description: "cw" }, { severity: "info", required_property: "-", description: "i1" }] }
+    : { issues: [] }),
 });
 
 test("O64 gsd.review_metrics defaults to true and validates; a non-boolean is rejected", () => {
@@ -69,26 +62,24 @@ test("O64 prereview-record writes one file per stage and run id and refuses an u
   assert.deepEqual(fs.readdirSync(prereviewDir(w)), [`checker-${RUN}.json`]);
 });
 
-test("O64 gsd-plan records the skeleton and checker findings with class and fate; confirmed are the applied blockers", async () => {
+test("O64 gsd-plan records the checker findings with class and fate; confirmed are the applied blockers", async () => {
   const w = makeWorld();
-  const r = await plan(w, {}, skeletonAndChecker());
+  const r = await plan(w, {}, checkerScenario());
   assert.equal(r.result.status, "planned", JSON.stringify(r.result));
-  const sk = record(w, "skeleton");
-  assert.deepEqual([sk.stage, sk.runId, sk.mode], ["skeleton", RUN, "plan"]);
-  assert.deepEqual(fates(sk), { "L1-1": ["applied", true], "L1-2": ["carried", false], "L1-info-1": ["carried", false] });
-  assert.deepEqual(sk.findings.map((f) => [f.class, f.lens, f.source]), [["fidelity-scope", "fidelity", "lane"], ["naming", "fidelity", "lane"], ["fidelity", "fidelity", "lane"]]);
   const ck = record(w, "checker");
-  assert.deepEqual(ck.findings.map((f) => [f.id, f.plan, f.class, f.severity, f.fate, f.confirmed]), [["K1", "01-01", "task_completeness", "blocker", "applied", true], ["K2", "01-02", "scope", "warning", "carried", false]]);
+  assert.deepEqual([ck.stage, ck.runId, ck.mode], ["checker", RUN, "plan"]);
+  assert.deepEqual(ck.findings.map((f) => [f.id, f.plan, f.class, f.severity, f.fate, f.confirmed]), [["K1", "01-01", "task_completeness", "blocker", "applied", true], ["K2", "01-02", "scope", "warning", "applied", false]]);
   assert.ok(r.logs.includes(`log review metrics: ${PHASE_DIR}/prereview/checker-${RUN}.json`));
+  assert.equal(fs.existsSync(path.join(prereviewDir(w), `skeleton-${RUN}.json`)), false);
   // The ledger never reaches a prompt: the revision sees the checker's issue as the checker wrote it.
-  assert.doesNotMatch(r.calls.find((c) => c.opts.label === "revise-01-01-1").prompt, /"lid"|K1/);
+  assert.doesNotMatch(r.calls.find((c) => c.opts.label === "revise-1").prompt, /"lid"|K1/);
 });
 
 test("O64 gsd-plan-review records each finder issue with its lens and fate: rejected, duplicate, carried, applied", async () => {
   const w = makeWorld();
   let cycle = 0;
   const r = await plan(w, { planReview: true }, {
-    ...skeletonAndChecker(),
+    ...checkerScenario(),
     "find-01-01": () => (cycle ? { issues: [] } : { issues: [{ severity: "high", description: "h1" }, { severity: "medium", description: "m1" }, { severity: "low", description: "l1" }, { severity: "high", description: "h1 again" }] }),
     "find-01-02": () => ({ issues: cycle ? [] : [{ severity: "high", description: "bogus" }] }),
     "verify-": (p) => ({ verdicts: ids(p).map((id) => ({ id, valid: id !== "C1-2-1" })) }),
@@ -115,7 +106,7 @@ test("O64 a stage that stops still records: unjudged plan-review issues, a check
   const c = makeWorld();
   const conflict = await plan(c, {}, {
     "checker-": () => ({ issues: [{ plan: "01-01", dimension: "scope", severity: "blocker", required_property: "x holds", description: "x" }] }),
-    "revise-01-01": () => ({ marker: "REVISION_CONFLICT", conflict: { issue: "x", decision: "D-01" } }),
+    "revise-": () => ({ marker: "REVISION_CONFLICT", conflict: { issue: "x", decision: "D-01" } }),
   });
   assert.equal(conflict.result.marker, "REVISION_CONFLICT");
   assert.deepEqual(fates(record(c, "checker")), { K1: ["conflict", false] });
@@ -128,12 +119,12 @@ test("O64 a stage that stops still records: unjudged plan-review issues, a check
   const before = s.read(`${PHASE_DIR}/prereview/checker-${RUN}.json`);
   assert.equal((await plan(s, { maxCheckIterations: 1 }, stuck)).result.stage, "Checker");
   assert.equal(s.read(`${PHASE_DIR}/prereview/checker-${RUN}.json`), before);
-  assert.deepEqual(fs.readdirSync(prereviewDir(s)).sort(), [`checker-${RUN}.json`, `skeleton-${RUN}.json`]);
+  assert.deepEqual(fs.readdirSync(prereviewDir(s)).sort(), [`checker-${RUN}.json`]);
   assert.deepEqual(fates(record(s, "checker")), { K1: ["open", false] });
 });
 
 test("O64 review_metrics changes no decision: the same run with it off takes the same steps and writes no record", async () => {
-  const scenario = { ...skeletonAndChecker(), "revise-01-01": () => ({ marker: "REVISION COMPLETE" }) };
+  const scenario = { ...checkerScenario(), "revise-": () => ({ marker: "REVISION COMPLETE" }) };
   const on = await plan(makeWorld(), {}, scenario);
   const wOff = makeWorld({ overlay: off });
   const offRun = await plan(wOff, {}, scenario);
@@ -263,11 +254,11 @@ test("O64 ph review-stats --stage prints findings by fate, cost per confirmed fi
   assertLine(plan, "confirmed 2 (kept high issues); classes: source-grounding 3, ownership-reach 1");
   // The cached replay costs nothing; the judge call has no price.
   assertLine(plan, "cost: review $9.00 in 3 calls (1 unpriced), fix $4.00 in 1 calls; per confirmed finding $4.50 (priced calls only)");
-  assertLine(plan, "escapes past the pre-code reviews (shared by skeleton, checker and plan): confirmed code findings plan-catchable yes 1 of 3 (no 1, untagged 1)");
+  assertLine(plan, "escapes past the pre-code reviews (shared by checker and plan): confirmed code findings plan-catchable yes 1 of 3 (no 1, untagged 1)");
   assertLine(plan, "plan-defect events of execute: halts 1 of 2, gate failures 0 of 1, fix rounds 1 of 1; defects named: wrong-api 1, owns-reach 1");
-  assertLine(plan, "review-stats --stage plan: 3 pre-code records from .planning/phases/*/prereview, 1 review records, 2 runs; skipped 1 unreadable pre-code records");
-  const sk = await s.ph(["review-stats", "--stage", "skeleton"]);
-  assertLine(sk, "cost: review $2.00 in 1 calls, fix $1.00 in 1 calls; per confirmed finding $2.00");
+  assertLine(plan, "review-stats --stage plan: 2 pre-code records from .planning/phases/*/prereview, 1 review records, 2 runs; skipped 1 unreadable pre-code records");
+  // The skeleton stage was removed (owner 2026-12-11): an older kit's skeleton record is left out, not counted as unreadable.
+  assertExit(await s.ph(["review-stats", "--stage", "skeleton"]), 1);
   const ck = await s.ph(["review-stats", "--stage", "checker"]);
   assertLine(ck, "stage checker: records 0, findings 0");
   assertLine(ck, "cost: review $5.00 in 1 calls, fix $0.00 in 0 calls; per confirmed finding n/a (none confirmed)");
@@ -283,10 +274,10 @@ test("O64 ph review-stats without --stage keeps its report and names the pre-cod
   const r = await s.ph(["review-stats"]);
   assertExit(r, 0);
   assertLine(r, "reviews 1 (phases 1, plans 1), findings 4: critical 0, high 3, medium 0, low 1, info 0");
-  assertLine(r, "pre-code review records: skeleton 1, plan 1 (ph review-stats --stage skeleton|checker|plan|code)");
+  assertLine(r, "pre-code review records: plan 1 (ph review-stats --stage checker|plan|code)");
   assertLine(r, "review-stats: 1 review records from .planning/phases/*/review");
   assertExit(await s.ph(["review-stats", "--stage", "lint"]), 1);
-  assertErrLine(await s.ph(["review-stats", "--stage", "lint"]), /--stage is one of skeleton\|checker\|plan\|code, not lint/);
+  assertErrLine(await s.ph(["review-stats", "--stage", "lint"]), /--stage is one of checker\|plan\|code, not lint/);
   assertErrLine(await s.ph(["review-stats", "--runs-dir", "x"]), /--runs-dir goes with --stage/);
   assertErrLine(await s.ph(["review-stats", "outcome", "02-01:F-04", "fixed", "--stage", "code"]), /--stage and --runs-dir go with the report/);
   // A project with no pre-code records prints no extra line.
