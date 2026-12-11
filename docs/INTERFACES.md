@@ -34,7 +34,6 @@ paseo-kit/
     .claude/hooks/                                   code-hooks
     .claude/plugins/                                 code-files
     blocks/, templates/                              code-install
-  plugins/                                           code-ui (Paseo plugins, never installed)
   LICENSES/gsd-core-MIT.txt                          code-gsd-core
   LICENSES/harness-Apache-2.0.txt                    code-harness
   tests/helpers/, tests/fakes/, tests/foundation/    code-foundation
@@ -56,7 +55,6 @@ Ownership table for the parallel coders:
 | code-gsd-core | ship/.agents/harness/gsd/, ship/.agents/gsd/upstream/, ship/.agents/agents/, LICENSES/gsd-core-MIT.txt, tests/gsd-core/ | M9 GSDC |
 | code-gsd-flows | ship/.claude/skills/gsd-*/, ship/.agents/workflows/, tests/gsd-flows/ | M10 GSDF |
 | code-harness | ship/.claude/skills/harness/, ship/.claude/skills/harness-evolve/, ship/.agents/harness/adapter/, LICENSES/harness-Apache-2.0.txt, tests/harness/ | M11 HARN, M12 ADPT |
-| code-ui | plugins/, tests/ui/ | M13 PANL |
 | integrator (after all) | README.md, CHANGELOG.md, NOTICE.md, docs/ other than INTERFACES.md, cross-module fixes | - |
 | code-foundation | root files, ship/.agents/harness.defaults.json, config.mjs, platform.mjs, ph.mjs, lib/, paseo-client/, tests/helpers/, tests/fakes/, tests/foundation/, docs/INTERFACES.md | M3 CONF, M4 PCLI, PHCL-01/02 (entry), PHCL-34 (platform) |
 

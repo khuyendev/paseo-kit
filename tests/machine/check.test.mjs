@@ -84,9 +84,6 @@ test("MACH-03 check prints the lines in order and no backlog, mcp or machine.loc
     /^ok Paseo providers circle, circle-agent have every template model$/,
     /^ok agent provider circle-agent: 18 required rule\(s\) and the kit env present; 0 owner extra rule\(s\) preserved$/,
     /^ok main provider circle: Agent, Workflow disallowed \(orchestration goes through Paseo\)$/,
-    /^note Paseo plugins off \(pluginsEnabled\)$/,
-    /^note kit Paseo plugin folder planning-panel: no paseo-plugin\.json$/,
-    /^note kit Paseo plugin folder office: no paseo-plugin\.json$/,
     /^note .*\.claude-circle[\\/]skills[\\/]kit-init: kit-init link missing \(kit\.mjs machine apply --link-user-skills\)$/,
   ];
   assert.equal(r.out.length, want.length, r.stdout);

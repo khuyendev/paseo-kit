@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const USAGE = [
   "usage: node kit.mjs install|update|status <project> [--force] [--enable-plugin]",
   "       node kit.mjs pull <project> [<part>...] [--force] [--kit DIR]",
-  "       node kit.mjs machine check | apply [--no-reload] [--enable-paseo-plugins] [--link-user-skills] [--unlink-user-skills] | export",
+  "       node kit.mjs machine check | apply [--no-reload] [--link-user-skills] [--unlink-user-skills] | export",
   "       node kit.mjs help",
 ];
 const PROJECT_VERBS = new Set(["install", "update", "status", "pull"]);

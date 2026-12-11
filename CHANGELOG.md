@@ -6,6 +6,11 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- The kit ships no Paseo plugin (owner 2026-12-11: "plugin thì bỏ đi, tao k dùng", all three). `plugins/office`,
+  `plugins/planning-panel`, their smoke scripts and tests (`tests/ui/`, G165, G178, G195, G197-G199) and the habblaud
+  port notice are removed; `machine apply` drops `--enable-paseo-plugins` (now a usage error) and its `npm ci` step,
+  `machine check` prints no plugin lines, and neither touches `pluginsEnabled` or `plugins` in the Paseo config.
+  Checked: tests/machine, tests/install.
 - Upstream GSD bumped to open-gsd/gsd-core `next` 3903aa18 (2026-12-11; was 274f8cae, 702 upstream commits) (owner
   2026-12-11: "Trước hết nữa là update gsd đi đã"). `ph gsd upstream.bump` re-vendored the snapshot (8 new reference and
   step files) and regenerated every role and method text; one cut (gsd-code-fixer `worktree_rules`) was re-anchored to the

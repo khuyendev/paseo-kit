@@ -85,14 +85,14 @@ node kit.mjs help
 
 ```
 node kit.mjs machine check
-node kit.mjs machine apply [--no-reload] [--enable-paseo-plugins] [--link-user-skills] [--unlink-user-skills]
+node kit.mjs machine apply [--no-reload] [--link-user-skills] [--unlink-user-skills]
 node kit.mjs machine export
 ```
 
 `apply` patches the Paseo config additively from `paseo/providers.json` (backup, atomic write, `paseo reload`): it
 adds missing providers and models (never removes one), gives the worker provider (`circle-agent`) the kit's deny
 list and env, and the main provider (`circle`) the deny list `Agent`, `Workflow` (main sessions orchestrate through
-`ph`, not native subagents). `--enable-paseo-plugins` installs the two kit Paseo plugins; `--link-user-skills` links
+`ph`, not native subagents). The kit ships no Paseo plugin. `--link-user-skills` links
 the `kit-init` user skill into each Claude config dir. `check` reports the same policy lines as `ph doctor`. A reload
 that did not finish (the apply was cut short, or `paseo reload` failed) is retried by the next apply, and `check` reports
 it as a problem until then; `--no-reload` drops it.
@@ -215,17 +215,6 @@ Registered from `ship/templates/settings.hooks.json`; no hook blocks a tool call
   live (a tier-only overlay edit still passes, for live retier). Both are denied with the reason and the way on; the
   harness changes between runs through `harness-evolve`. The owner scopes it with `self_repair` in the overlay. Shell
   writes are not covered.
-
-## UI
-
-Two read-only Paseo plugins in `plugins/` (installed by `machine apply --enable-paseo-plugins`, never into
-projects): `office` (a pixel-art building of the Paseo projects, workspaces and agents of this host, drawn from the
-official Paseo API only, art ported from habblaud under MIT per `NOTICE.md`, needs Paseo 0.12.0; tested in the desktop
-app, its narrow phone layout covered by offline tests only) and `planning-panel`
-(a workspace's `.planning/` on the GSD status ladder). Their tests need `npm install --ignore-scripts` once in each
-plugin folder.
-
-If `paseo plugin ls` still lists the retired plugin swarm-map, registered by an earlier `machine apply --enable-paseo-plugins`, remove it with `paseo plugin remove swarm-map`; the kit no longer ships or registers it.
 
 ## Development
 

@@ -25,7 +25,6 @@ export function machineContext(io = {}) {
     out: io.out ?? ((line) => process.stdout.write(`${line}\n`)),
     templateFile: path.join(kitDir, "paseo", "providers.json"),
     defaultsFile: path.join(kitDir, "ship", ".agents", "harness.defaults.json"),
-    pluginsDir: path.join(kitDir, "plugins"),
     skillDir: path.join(kitDir, "user", "skills", "kit-init"),
     paseoConfig: paseoConfigFile(env),
     linksRecord: path.join(home, ".paseo-kit", "user-links.json"),

@@ -17,8 +17,8 @@ const writeJson = (file, value) => {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 };
 
-// {live: object|null (null = no config file), template, defaults(patch fn), plugins: {folder: id}, env overrides}
-export function makeMachine({ live = { agents: { providers: {} } }, template, defaults, plugins, env = {} } = {}) {
+// {live: object|null (null = no config file), template, defaults(patch fn), env overrides}
+export function makeMachine({ live = { agents: { providers: {} } }, template, defaults, env = {} } = {}) {
   const kitDir = makeTempDir("paseo kit copy ");
   const logs = makeTempDir("paseo kit logs ");
   const lockDir = makeTempDir("paseo kit lock ");
@@ -26,7 +26,6 @@ export function makeMachine({ live = { agents: { providers: {} } }, template, de
   const shipped = readJson(path.join(KIT_DIR, "ship", ".agents", "harness.defaults.json"));
   writeJson(path.join(kitDir, "ship", ".agents", "harness.defaults.json"), defaults ? defaults(shipped) : shipped);
   fs.cpSync(path.join(KIT_DIR, "user", "skills", "kit-init"), path.join(kitDir, "user", "skills", "kit-init"), { recursive: true });
-  for (const [folder, id] of Object.entries(plugins ?? {})) writeJson(path.join(kitDir, "plugins", folder, "paseo-plugin.json"), { id });
   const e = testEnv({
     CLAUDE_CLI: path.join(FAKES, "fake-claude.mjs"),
     PASEO_CLI: path.join(FAKES, "fake-paseo.mjs"),

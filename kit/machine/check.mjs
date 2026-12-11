@@ -3,7 +3,6 @@ import fs from "node:fs";
 import { claudeVersion, MIN_CLAUDE_VERSION, NODE_REQUIREMENT, nodeRuntimeProblem, versionAtLeast } from "../../ship/.agents/harness/platform.mjs";
 import { claudeConfigDir, loadInputs, readLive } from "./context.mjs";
 import { linkDirs, linkLines, linkStates, readRecord, settleRecord } from "./links.mjs";
-import { kitPlugins, pluginLines } from "./plugins.mjs";
 import { modelPlan, policyLines, retiredModels } from "./providers.mjs";
 
 // The Claude CLI runs under the template's config dir, not the caller's default (MACH-17).
@@ -20,7 +19,7 @@ export const nodeGate = () => {
 };
 
 // Prints the check and returns its exit code: 0, or 2 when any `problem`. Throws Fail (exit 1) when an input is unreadable.
-export function runCheck(ctx, { enablePlugins = false } = {}) {
+export function runCheck(ctx) {
   const { cfg, tpl } = loadInputs(ctx);
   const live = readLive(ctx);
   const record = settleRecord(readRecord(ctx.linksRecord));
@@ -43,7 +42,6 @@ export function runCheck(ctx, { enablePlugins = false } = {}) {
   if (fs.existsSync(ctx.reloadPending)) say("problem", "Paseo config change is not reloaded yet; run kit.mjs machine apply");
   for (const line of policyLines(live, cfg)) say(line.level, line.text);
   for (const { name, id } of retiredModels(live, tpl, cfg)) say("note", `Paseo provider ${name} has the model ${id}, which the template no longer ships; left for the owner to remove in Paseo`);
-  for (const line of pluginLines(live, kitPlugins(ctx.pluginsDir), enablePlugins)) say(line.level, line.text);
   for (const line of linkLines(linkStates(linkDirs(tpl, ctx.home), record, ctx.skillDir))) say(line.level, line.text);
   return problems ? 2 : 0;
 }
