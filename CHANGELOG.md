@@ -6,6 +6,14 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
 
 ## [Unreleased]
 
+- Upstream GSD bumped to open-gsd/gsd-core `next` 3903aa18 (2026-12-11; was 274f8cae, 702 upstream commits) (owner
+  2026-12-11: "Trước hết nữa là update gsd đi đã"). `ph gsd upstream.bump` re-vendored the snapshot (8 new reference and
+  step files) and regenerated every role and method text; one cut (gsd-code-fixer `worktree_rules`) was re-anchored to the
+  new upstream line, the template detag now also covers `@{placeholder}` loads (the planner's PLAN template), and seven new
+  upstream verbs are mapped as not ported (`config-path`, `milestone`, `planning.inspect`, `project-context`,
+  `skill-manifest`, `state.session-resume`, `state.sessions`). Prompts changed: every generated role under
+  `.agents/agents/gsd-*.md` and every generated method text (upstream text only). Checked: `ph gsd upstream.check` 0
+  problems, 39 warnings (deep references, as before); `kit/release-check.mjs` ok; full suite.
 - Kit feedback 128-130 and WildEraV6 17, 18, 21 (owner 2026-10-25: "Có feedback, check và fix tiếp"; four Grok 4.7
   agents, notes kit-bughunt/fb14/design/<ID>.md; checks in kit-bughunt/fb14/VERIFY.md). Worktree agents (128): the Paseo
   daemon places a child agent in its caller's workspace and cwd and drops the requested cwd, so a worktree agent's relative

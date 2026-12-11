@@ -408,7 +408,7 @@ function agentText(pin, entry, source, include, cutText, stamp) {
 
 // `@path` inside a declared template block becomes a backticked path. The path stays; it stops reading as a load.
 // Applied after rewritePaths, so the backtick wraps the kit path, not `~/.claude`.
-const AT_REF = /(^|[\s(])@((?:~\/|\.|\w)[^\s`]*)/g;
+const AT_REF = /(^|[\s(])@((?:~\/|\.|\w|\{)[^\s`]*)/g;
 export const detagAt = (line) => line.replace(AT_REF, (_, pre, p) => `${pre}\`${p}\``);
 
 function templateRanges(lines, templates, where) {

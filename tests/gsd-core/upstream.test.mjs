@@ -197,7 +197,7 @@ test("GSDC-49 the licence equals the vendored LICENSE; every departure row cites
   const notice = lf("ship/.agents/gsd/NOTICE.md");
   const pin = JSON.parse(fs.readFileSync(path.join(KIT, "ship/.agents/gsd/upstream/UPSTREAM.json"), "utf8"));
   assert.match(notice, /open-gsd\/gsd-core/);
-  assert.equal(pin.commit, "274f8cae13d03ad80e18959b135b0e51b33329e8");
+  assert.equal(pin.commit, "3903aa18beaeec038c7e695109988135da2f4686");
   const rows = notice.split("\n").filter((l) => /^\| (?!departure|---)/.test(l));
   assert.ok(rows.length >= 8);
   for (const row of rows) {
