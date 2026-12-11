@@ -66,6 +66,23 @@ and the measured check (HARN-15). `node kit/release-check.mjs [<range>]` checks 
   `skill-manifest`, `state.session-resume`, `state.sessions`). Prompts changed: every generated role under
   `.agents/agents/gsd-*.md` and every generated method text (upstream text only). Checked: `ph gsd upstream.check` 0
   problems, 39 warnings (deep references, as before); `kit/release-check.mjs` ok; full suite.
+- Archived agent retention (owner 2026-11-03: "ok theo đề xuất đi"). Paseo keeps archived agent records forever and
+  reads every record at startup; in WildEraV6, 40,114 records (198 not archived) made Paseo 0.14.0 drop 16,227 of them
+  with EMFILE, so workspaces opened empty after a restart (getpaseo/paseo#8629). ph now deletes an agent whose reply it
+  journaled or collected instead of archiving it: a one-shot workflow call that returned and a collected fanout block. A
+  failed call's agent is still archived, and so is every session agent at run end, since a later run may adopt it
+  (FLOW-48). Workflow and fanout starts and `ph archive` delete the agents ph started (label `harness.name`) that have
+  been archived longer than the new `archived_agent_retention_days` (default 3, 0 keeps them); a failed prune is a
+  `log warning:` line and the command goes on. The prune touches only the running project's agents (audit H-3, owner
+  2026-12-11: "Cất retention, merge, sửa H-3"): ph labels every agent `harness.root` = the project root, and an agent
+  without that label counts only when its cwd is inside the root, so one project never deletes another's archived
+  agents or overrides its retention. Prompts changed: ph SKILL.md, harness SKILL.md and its references orchestrator-template,
+  paseo-runtime, skill-testing-guide, skill-writing-guide, team-examples (collected and returned agents are deleted, not
+  archived). Checks:
+  tests/foundation/agent-retention.test.mjs (8 tests, one with another project's agents); W45, GW, FLOW-13, FLOW-25, FLOW-28, PHCL-10 and PHCL-24 now
+  expect a returned one-shot or collected agent to be deleted; CONF-11 and CONF-14 list the new key; the fake daemon
+  gains deleteAgent and fetchAgentHistory, and its finish() skips an agent deleted before the scheduled steps run.
+
 - Kit feedback 128-130 and WildEraV6 17, 18, 21 (owner 2026-10-25: "Có feedback, check và fix tiếp"; four Grok 4.7
   agents, notes kit-bughunt/fb14/design/<ID>.md; checks in kit-bughunt/fb14/VERIFY.md). Worktree agents (128): the Paseo
   daemon places a child agent in its caller's workspace and cwd and drops the requested cwd, so a worktree agent's relative

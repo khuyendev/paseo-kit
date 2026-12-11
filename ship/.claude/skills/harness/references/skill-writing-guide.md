@@ -220,7 +220,7 @@ Use the following standard schemas to exchange data consistently between skills.
 }
 ```
 
-Save `total_tokens` and `duration_ms` as soon as each run ends: `ph fanout --collect` writes them to `<dir>/<name>.json` before archiving the agent, and `ph result --json <agent>` shows them for an agent that is not archived yet (archived agents cannot be read). `total_tokens` = `tokens.input` + `tokens.cachedInput` + `tokens.output` (all turns of the agent), `duration_ms` = `durationS` x 1000.
+Save `total_tokens` and `duration_ms` as soon as each run ends: `ph fanout --collect` writes them to `<dir>/<name>.json` before deleting the agent, and `ph result --json <agent>` shows them for an agent that is still live (deleted and archived agents cannot be read). `total_tokens` = `tokens.input` + `tokens.cachedInput` + `tokens.output` (all turns of the agent), `duration_ms` = `durationS` x 1000.
 
 <a id="8-what-not-to-include-in-a-skill"></a>
 

@@ -39,7 +39,8 @@ test("FLOW-13 a reply missing a required key gets one retry in the same agent na
   assert.deepEqual(created(s.fake)[0].outputSchema, SCHEMA);
   const msgs = sent(s.fake);
   assert.equal(msgs.length, 1);
-  assert.equal(msgs[0][0], s.fake.callsOf("createAgent").length && [...s.fake.agents.keys()][1]);
+  // The call's agent is deleted once it returns (owner 2026-11-03), so the journal names it.
+  assert.equal(msgs[0][0], done(s, "wf_s")[0].agentId);
   assert.match(msgs[0][1], /\/x: missing required property/);
 });
 
@@ -151,8 +152,10 @@ test("FLOW-28 warm-up on: the 2nd and 3rd same-type creates wait for the first a
   s.project.write("wf.js", `${meta()}return await parallel([1, 2, 3].map((i) => () => agent("p" + i, { agentType: "rev" })));`);
   const r = await s.ph(["workflow", "--script", "wf.js"]);
   assert.equal(r.code, 0, r.stderr);
-  const order = s.fake.calls.map((c) => c.method).filter((m) => m === "createAgent" || m === "archiveAgent");
-  assert.deepEqual(order.slice(0, 2), ["createAgent", "archiveAgent"]);
+  // A returned call's agent is deleted, a failed one archived (owner 2026-11-03): either retires it.
+  const retire = (m) => (m === "archiveAgent" || m === "deleteAgent" ? "retire" : m);
+  const order = s.fake.calls.map((c) => retire(c.method)).filter((m) => m === "createAgent" || m === "retire");
+  assert.deepEqual(order.slice(0, 2), ["createAgent", "retire"]);
   assert.equal(s.clock.pending(), 0);
 });
 

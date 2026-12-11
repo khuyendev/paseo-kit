@@ -87,7 +87,7 @@ See the runtime contract's fanout block format. Agents always have the batch fil
 
 ### 3-3. Record duration and token usage
 
-`fanout --collect` writes `<collection-dir>/<name>.json` next to each reply before it archives the agent (the same object as `ph result --json`: status, usage, durations, skills used); archived agents cannot be read again, so take timing from these files. Save `timing.json` right away: `total_tokens` = `tokens.input` + `tokens.cachedInput` + `tokens.output` (all turns of the agent), `duration_ms` = `durationS` x 1000, `total_duration_seconds` = `durationS`. For agents started with `ph spawn`, `ph result --json <names>` has no `tokens` (no `ph` process followed them from creation); use `usage` of the last turn, or run the test cases with `fanout --collect` or a workflow instead.
+`fanout --collect` writes `<collection-dir>/<name>.json` next to each reply before it deletes the agent (the same object as `ph result --json`: status, usage, durations, skills used); deleted agents cannot be read again, so take timing from these files. Save `timing.json` right away: `total_tokens` = `tokens.input` + `tokens.cachedInput` + `tokens.output` (all turns of the agent), `duration_ms` = `durationS` x 1000, `total_duration_seconds` = `durationS`. For agents started with `ph spawn`, `ph result --json <names>` has no `tokens` (no `ph` process followed them from creation); use `usage` of the last turn, or run the test cases with `fanout --collect` or a workflow instead.
 
 <a id="4-run-ab-tests-with-a-workflow-v2"></a>
 

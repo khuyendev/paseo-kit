@@ -40,7 +40,7 @@ Stage 1 (persistent agents): start `worldbuilder`, `character-designer`, and `pl
                  Because prior context remains, request a partial edit such as "change only the merchant class in the hierarchy we set earlier."
 Stage 2 (one-shot agent): call prose-stylist once with `node .agents/harness/ph.mjs fanout --file <file> --type prose-stylist --collect <dir>` → read the three artifacts saved in `_workspace/` and write
 Stage 3 (parallel one-shot agents): run `science-consultant` and `continuity-manager` reviews using `node .agents/harness/ph.mjs fanout --file <file> --collect <dir>` to collect their replies
-Stage 4 (persistent agent): A one-shot prose-stylist is archived after collection, so you cannot send it a follow-up. If you started it as a persistent named agent in Stage 2, use `node .agents/harness/ph.mjs send --prompt "..." prose-stylist` to ask it to apply the review results.
+Stage 4 (persistent agent): A one-shot prose-stylist is deleted after collection, so you cannot send it a follow-up. If you started it as a persistent named agent in Stage 2, use `node .agents/harness/ph.mjs send --prompt "..." prose-stylist` to ask it to apply the review results.
                  If you expect repeated edits, start it as a named agent from the beginning and use `ph watch` before sending the follow-up.
 ```
 

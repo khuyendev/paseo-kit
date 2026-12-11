@@ -239,7 +239,7 @@ Start named agents, then coordinate with the shared task list and `ph send`. `Te
 
 **C. Subagent delegation**
 
-Use `ph fanout --file <file> --collect <dir>` for N agents in one operation; it waits, collects each final reply, and archives agents by default. Without `--collect`, the command returns immediately. You can also use `ph spawn`, `ph watch`, and `ph result`.
+Use `ph fanout --file <file> --collect <dir>` for N agents in one operation; it waits, collects each final reply, and deletes each collected agent (a failed one is archived; `--keep` keeps them). Without `--collect`, the command returns immediately. You can also use `ph spawn`, `ph watch`, and `ph result`.
 
 Use a hybrid mode when the work differs by stage. For example, collect material with a workflow, then have persistent agents reach agreement on the synthesis, or adversarially verify persistent agents' results with a workflow. Label each stage with `**Execution mode:**`.
 

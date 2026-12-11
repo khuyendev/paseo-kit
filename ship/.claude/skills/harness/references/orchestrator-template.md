@@ -218,7 +218,7 @@ Check whether `_workspace/` exists to decide whether to start, rerun only part, 
 Analyze the input and create `_workspace/`.
 
 ### Phase 2: Run in parallel
-Run `node .agents/harness/ph.mjs fanout --file <file> --collect <dir>` for the parallel one-shot agents. It creates one agent per block, waits for all agents, writes each final reply, and archives them unless `--keep` is specified.
+Run `node .agents/harness/ph.mjs fanout --file <file> --collect <dir>` for the parallel one-shot agents. It creates one agent per block, waits for all agents, writes each final reply, and deletes each collected agent (a failed one is archived) unless `--keep` is specified.
 
 | Agent | block `type=` | Input | Deliverable |
 |---------|--------------|------|------|

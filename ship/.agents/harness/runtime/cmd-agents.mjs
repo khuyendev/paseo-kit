@@ -2,7 +2,7 @@
 // PHCL-19, PHCL-20, F45B).
 import fs from "node:fs";
 import path from "node:path";
-import { assertPromptSize } from "../paseo-client/index.mjs";
+import { assertPromptSize, pruneArchivedAgents } from "../paseo-client/index.mjs";
 import { UsageError, errText, failedLine } from "../lib/cli.mjs";
 import { readJsonIf, writeJsonAtomic } from "../lib/io.mjs";
 import { id8, isInside, resolveInside } from "../lib/paths.mjs";
@@ -256,6 +256,9 @@ async function archive(ctx) {
   }
   finish();
   ctx.out(`archived ${ok} of ${selected.length} agents`);
+  // Owner 2026-11-03: archived kit agents past archived_agent_retention_days are deleted here too, so agents archived by
+  // hand do not pile up between workflow runs.
+  await pruneArchivedAgents(session, ctx.cfg, ctx.out);
   return ok === selected.length ? 0 : 2;
 }
 

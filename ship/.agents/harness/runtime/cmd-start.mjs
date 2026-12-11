@@ -4,6 +4,7 @@ import path from "node:path";
 import { UsageError, errText, failedLine } from "../lib/cli.mjs";
 import { readText, writeJsonAtomic, writeTextAtomic } from "../lib/io.mjs";
 import { safeName } from "../lib/paths.mjs";
+import { pruneArchivedAgents } from "../paseo-client/index.mjs";
 import { loadAgentDef } from "./agents.mjs";
 import { checkBlockNames, parseFanout } from "./fanout.mjs";
 import { selectModel } from "./models.mjs";
@@ -79,6 +80,7 @@ async function fanout(ctx) {
   const blocks = fanoutBlocks(ctx);
   const { session, live } = await prepareCreate(ctx);
   checkNamesFree(live, blocks.map((b) => b.name));
+  await pruneArchivedAgents(session, ctx.cfg, ctx.out);
   const common = { swarm: path.basename(opts.file).replace(/\.[^.]*$/, ""), workdir: resolveDir(ctx, opts.cwd), ws: resolveDir(ctx, opts.ws) };
   const spec = (b) => ({ ...common, name: b.name, task: b.prompt, def: b.def, sel: b.sel, readOnly: b.readOnly });
   if (opts.collect) return collect(ctx, session, live, blocks, spec);
@@ -102,8 +104,9 @@ async function fanout(ctx) {
 
 // Blocks run as one-shot agents, at most max_subagents of this caller running at once. Each admission re-reads that
 // count under the cap lock: a slot another agent of the caller frees is taken, after a wait of at most
-// wait_timeout_s. The live cap does not wait (an idle agent frees a live slot only by being archived).
-// Replies and result objects are written before the agent is archived (an archived agent cannot be read, INV-15).
+// wait_timeout_s. The live cap does not wait (an idle agent frees a live slot only by being archived or deleted).
+// Replies and result objects are written before the agent is retired (neither a deleted nor an archived agent can be
+// read, INV-15): a collected agent is deleted, a failed one archived until the retention prune (owner 2026-11-03).
 async function collect(ctx, session, live, blocks, spec) {
   const { cfg } = ctx;
   const dir = path.resolve(ctx.root, ctx.opts.collect);
@@ -165,6 +168,7 @@ async function collect(ctx, session, live, blocks, spec) {
   async function runBlock(b) {
     let agent = null;
     let admitted = false;
+    let collected = false;
     try {
       await admit();
       admitted = true;
@@ -186,6 +190,7 @@ async function collect(ctx, session, live, blocks, spec) {
       const base = path.join(dir, safeName(b.name));
       writeTextAtomic(`${base}.md`, `${result.final ?? ""}\n`);
       writeJsonAtomic(`${base}.json`, result);
+      collected = true;
       // Kit feedback 129: a collected agent is finished, so its scratch dir goes. A failed agent keeps it.
       if (agent.scratch) {
         try {
@@ -201,11 +206,11 @@ async function collect(ctx, session, live, blocks, spec) {
     } finally {
       if (agent && !keep) {
         try {
-          await session.archive(agent.id);
+          await (collected ? session.deleteAgent(agent.id) : session.archive(agent.id));
           liveCount--;
         } catch (e) {
           failed++;
-          ctx.out(failedLine(`archive ${b.name}`, e));
+          ctx.out(failedLine(`${collected ? "delete" : "archive"} ${b.name}`, e));
         }
       }
       if (admitted) inFlight--;

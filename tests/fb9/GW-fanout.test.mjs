@@ -11,7 +11,7 @@ test("GW collect uses a running slot another agent of the caller frees", { timeo
   const s = setup({ overlay: { max_subagents: 2 } });
   const busy = addSub(s.fake, { status: "running", title: "busy" });
   // "a" stays in its turn until "b" has been created, so the second admission has to wait and then take the slot
-  // "busy" gives up. A one-shot slot count would archive "a" before creating "b".
+  // "busy" gives up. A one-shot slot count would retire "a" before creating "b".
   s.fake.setResponder((agent) => (agent.title === "a" ? [{ manual: true }] : [{ reply: `ok ${agent.title}` }]));
   let sawFull = false;
   let maxRunning = 0;
@@ -40,7 +40,9 @@ test("GW collect uses a running slot another agent of the caller frees", { timeo
   assertLine(r, /^waiting for a free running slot \(2 running of 2\); a slot another agent of this caller frees is used$/);
   const calls = s.fake.calls.map((c) => c.method);
   const secondCreate = calls.indexOf("createAgent", calls.indexOf("createAgent") + 1);
-  assert.ok(secondCreate !== -1 && secondCreate < calls.indexOf("archiveAgent"), `second create should precede the first archive: ${calls.join(" ")}`);
+  // A collected agent is deleted, a failed one archived (owner 2026-11-03): either call retires the first agent.
+  const firstRetire = calls.findIndex((m) => m === "archiveAgent" || m === "deleteAgent");
+  assert.ok(secondCreate !== -1 && firstRetire !== -1 && secondCreate < firstRetire, `second create should precede the first retire: ${calls.join(" ")}`);
   assert.ok(maxRunning <= 2, `running cap exceeded: ${maxRunning}`);
   assert.equal(s.project.read("out/a.md"), "ok a\n");
   assert.equal(s.project.read("out/b.md"), "ok b\n");

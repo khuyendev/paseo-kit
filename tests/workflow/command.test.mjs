@@ -106,7 +106,7 @@ test("FLOW-22 every log line of a fixture run matches one line type", async () =
   assert.deepEqual(lines, r.out);
 });
 
-test("FLOW-25 labels, title, worker env; every non-session agent archived after its call unless keep", async () => {
+test("FLOW-25 labels, title, worker env; every non-session agent retired after its call (deleted when it returned) unless keep", async () => {
   const s = setup();
   s.project.write("wf.js", `${meta("lab")}await agent("a", { label: "first" }); await agent("b", { keep: true });`);
   assert.equal((await s.ph(["workflow", "--script", "wf.js", "--run-id", "wf_lab"])).code, 0);
@@ -116,7 +116,9 @@ test("FLOW-25 labels, title, worker env; every non-session agent archived after 
   assert.equal(a.env.PASEO_HARNESS_ROLE, "worker");
   const live = [...s.fake.agents.values()].filter((x) => x.labels["harness.run"] === "wf_lab" && !x.archivedAt);
   assert.deepEqual(live.map((x) => x.title), ["lab:agent"]);
-  assert.equal(s.fake.callsOf("archiveAgent").length, 1);
+  // Owner 2026-11-03: the call that returned is deleted, not archived; the kept one is neither.
+  assert.equal(s.fake.callsOf("deleteAgent").length, 1);
+  assert.equal(s.fake.callsOf("archiveAgent").length, 0);
   assert.equal(b.labels["harness.name"], "agent");
 });
 

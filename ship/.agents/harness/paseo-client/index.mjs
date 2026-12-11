@@ -1,7 +1,7 @@
 // The only module that talks to the Paseo daemon (PCLI-01). Everything else uses a Session from connect().
 import { loadConfig, configRoot } from "../config.mjs";
 import { UsageError, errText } from "../lib/cli.mjs";
-import { id8, samePath } from "../lib/paths.mjs";
+import { id8, isInside, samePath } from "../lib/paths.mjs";
 import { ensureScratch, scratchEnv } from "../runtime/scratch.mjs";
 import { realClock } from "../lib/proc.mjs";
 import { assertPromptSize, clampThinking, promptBytes } from "./limits.mjs";
@@ -19,6 +19,18 @@ export function noteDaemonCwd(session, agent, requested, out) {
   out(`log warning: daemon placed agent in ${agent.cwd}, not ${requested}`);
 }
 
+// Owner 2026-11-03: the prune of archived kit agents runs where agents start (workflow, fanout) and where they are
+// archived (ph archive). It is housekeeping: a failure is a warning and the command goes on.
+export async function pruneArchivedAgents(session, cfg, out) {
+  const days = cfg.archived_agent_retention_days;
+  try {
+    const { deleted, failed } = await session.pruneArchived(days);
+    if (deleted || failed) out(`log pruned ${deleted} archived kit agent(s) older than ${days} day(s)${failed ? `; ${failed} not deleted` : ""}`);
+  } catch (e) {
+    out(`log warning: archived agents not pruned: ${errText(e)}`);
+  }
+}
+
 export const TESTED_PASEO_CLI = "0.11.2";
 export const PARENT_LABEL = "paseo.parent-agent-id";
 export const CONTINUE_PROMPT = "Your previous turn ended with an error. Continue the task from where you stopped.";
@@ -32,6 +44,8 @@ export const READ_ONLY_DENIED_TOOLS = Object.freeze([
 
 const TITLE_MAX = 60;
 const MAX_QUESTIONS_DENIED = 3;
+const HISTORY_PAGE_LIMIT = 200;
+const DAY_MS = 86_400_000;
 export const MAX_TOOL_PERMISSIONS_DENIED = 3;
 // Retrying these burns the remaining quota and never helps (INV-13).
 const NON_RETRYABLE = /quota|credit|billing|auth|unauthori[sz]ed|forbidden|permission|invalid api key/i;
@@ -100,7 +114,7 @@ export class Session {
       ...(readOnly && this.capabilities.agentDisallowedTools ? { disallowedTools: [...READ_ONLY_DENIED_TOOLS] } : {}),
       env,
       // The parent label goes last so no caller-supplied label can replace it (PCLI-08, INV-10).
-      labels: { ...extra, "harness.name": name, ...(run ? { "harness.run": run } : {}), "ph.swarm": swarm, [PARENT_LABEL]: caller },
+      labels: { ...extra, "harness.name": name, "harness.root": this.root, ...(run ? { "harness.run": run } : {}), "ph.swarm": swarm, [PARENT_LABEL]: caller },
     };
     const agent = await this.client.createAgent(request);
     try {
@@ -272,6 +286,53 @@ export class Session {
 
   async archive(agentId) {
     await this.client.archiveAgent(agentId);
+  }
+
+  // Owner 2026-11-03: an agent whose reply is journaled or collected is deleted, not archived. Paseo keeps archived
+  // records forever and reads every record at startup; past the open-file limit it drops records (getpaseo/paseo#8629).
+  async deleteAgent(agentId) {
+    await this.client.deleteAgent(agentId);
+  }
+
+  // Deletes the agents the kit started for this project (label harness.name, and harness.root = this root, or no
+  // harness.root and a cwd inside it) that have been archived longer than retentionDays. Agents the kit did not start
+  // and kit agents of other projects are never touched (one daemon serves every project; each project keeps its own
+  // retention, audit H-3); retentionDays 0 turns the prune off. Returns {deleted, failed}.
+  // An agent of this project: its harness.root label names this root; an agent from before that label counts when its
+  // cwd is inside the root (a worktree agent's cwd is under the root's worktree_dir).
+  ownsAgent(agent) {
+    const root = agent?.labels?.["harness.root"];
+    if (typeof root === "string" && root) return samePath(root, this.root);
+    return typeof agent?.cwd === "string" && agent.cwd !== "" && isInside(agent.cwd, this.root);
+  }
+
+  async pruneArchived(retentionDays, now = this.clock.now()) {
+    if (!(retentionDays > 0)) return { deleted: 0, failed: 0 };
+    const cutoff = now - retentionDays * DAY_MS;
+    const doomed = [];
+    const seen = new Set();
+    let cursor;
+    for (let page = 0; page < 1000; page++) {
+      const res = await this.client.fetchAgentHistory({ page: { limit: HISTORY_PAGE_LIMIT, ...(cursor ? { cursor } : {}) } });
+      if (!Array.isArray(res?.entries)) throw new Error("daemon agent history is incomplete (missing entries)");
+      for (const { agent } of res.entries) {
+        if (agent?.labels?.["harness.name"] && this.ownsAgent(agent) && Date.parse(agent.archivedAt ?? "") < cutoff && !doomed.includes(agent.id)) doomed.push(agent.id);
+      }
+      if (!res.pageInfo?.hasMore) break;
+      cursor = res.pageInfo.nextCursor;
+      if (!cursor || seen.has(cursor)) throw new Error("daemon agent history is incomplete (no new page cursor)");
+      seen.add(cursor);
+    }
+    let deleted = 0;
+    for (const id of doomed) {
+      try {
+        await this.client.deleteAgent(id);
+        deleted++;
+      } catch {
+        // Counted as failed; the next prune tries it again.
+      }
+    }
+    return { deleted, failed: doomed.length - deleted };
   }
 
   async cancel(agentId) {

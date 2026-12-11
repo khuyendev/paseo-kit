@@ -62,8 +62,8 @@ const shellText = (cmd) => (Array.isArray(cmd) ? cmd.map(String).join(" ") : Str
  * {roleHash, model, effort, provider, readOnly, notesHash} or {error}; it throws configuration errors.
  * host.admit(spec without n) resolves {release()} or {reason} (a named null, FLOW-14); the runner gets it as
  * spec.admission. spec.journalAgent(agentId) journals an agent as soon as it exists, so a resume can stop it (G123).
- * spec.record(result) journals the finished call before the host archives a one-shot agent (INV-15: an archived
- * agent cannot be read). The engine does not journal that call again.
+ * spec.record(result) journals the finished call before the host deletes or archives a one-shot agent (INV-15:
+ * neither can be read afterwards). The engine does not journal that call again.
  */
 export async function runWorkflow(o) {
   const { limits, host, out } = o;

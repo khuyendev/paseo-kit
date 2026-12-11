@@ -84,6 +84,8 @@ export const SCHEMA = obj({
   read_limits: obj({ fileMaxChars: int(1), replyMaxChars: int(1, READ_PAGE_CHARS) }),
   worktree_dir: str({ nonEmpty: true, repoPath: true }),
   runs_keep: int(),
+  // Owner 2026-11-03: days an archived kit agent is kept before ph deletes it (getpaseo/paseo#8629). 0 keeps them all.
+  archived_agent_retention_days: int(),
   first_prompt_note: str(),
   project_prompt_note: str(),
   platform_notes: map(str()),

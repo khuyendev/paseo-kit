@@ -11,6 +11,7 @@ import { pidAlive } from "../lib/proc.mjs";
 import { runWorkflow } from "./engine.mjs";
 import { RUN_FILES, STOP_AT, checkRunId, loadInFlight, loadJournalCache, newRunId, parseBudget, readJournal, readStopRequest, runsDirOf, runsDirSuffix } from "./journal.mjs";
 import { METRICS_REL, appendRecords, runRecord } from "./metrics.mjs";
+import { pruneArchivedAgents } from "../paseo-client/index.mjs";
 import { removeScratch, runScratch } from "../runtime/scratch.mjs";
 import { createPaseoHost } from "./runner.mjs";
 import { runtime as kitRuntime } from "./runtime-bridge.mjs";
@@ -273,6 +274,7 @@ async function runForeground(ctx, p) {
     const callerBase = session.usage.get(caller)?.output ?? 0;
     // Calls the killed run created and never finished may still be running: stopped before any replacement starts (G123).
     for (const agentId of p.inFlight) await host.stop(agentId);
+    await pruneArchivedAgents(session, ctx.cfg, out);
     const r = await runWorkflow({
       source: p.script.source, scriptPath: p.script.scriptPath, args: p.args, runId: p.runId, attemptRunId: p.attemptRunId, root: ctx.root,
       limits: { maxConcurrent: ctx.cfg.max_subagents, maxAgents: ctx.cfg.max_agents_per_workflow, budgetTotal: p.budgetTotal, shellTimeoutS: ctx.cfg.wait_timeout_s },

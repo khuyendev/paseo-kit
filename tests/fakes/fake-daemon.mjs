@@ -192,6 +192,23 @@ export function createFakeDaemon({
       if (turn) settle(turn);
       return { archivedAt: agent.archivedAt };
     },
+    // Hard delete, as Paseo's: the record is gone; a turn still waiting settles first.
+    async deleteAgent(agentId) {
+      record("deleteAgent", [agentId]);
+      need(agentId);
+      const turn = turns.get(agentId);
+      if (turn) settle(turn);
+      agents.delete(agentId);
+    },
+    // Every agent the daemon knows, archived ones included, in pages (cursor = the next offset).
+    async fetchAgentHistory(options = {}) {
+      record("fetchAgentHistory", [options]);
+      const all = [...agents.values()].map((a) => ({ agent: snapshot(a) }));
+      const start = Number(options.page?.cursor ?? 0);
+      const limit = options.page?.limit ?? all.length;
+      const next = start + limit < all.length ? String(start + limit) : null;
+      return { entries: all.slice(start, start + limit), pageInfo: { nextCursor: next, prevCursor: null, hasMore: next !== null } };
+    },
     async cancelAgent(agentId) {
       record("cancelAgent", [agentId]);
       const agent = need(agentId);
@@ -300,7 +317,12 @@ export function createFakeDaemon({
       const turn = turns.get(agentId);
       if (!turn) throw new Error(`fake daemon: no turn for ${agentId}`);
       Object.assign(turn, { steps, i: 0, state: "running" });
-      macrotask().then(() => runSteps(need(agentId), turn));
+      // The turn's own start may still be queued and run these steps first; the caller can then delete the agent
+      // before this task runs. A deleted agent has no turn left to run, as in Paseo.
+      macrotask().then(() => {
+        const agent = agents.get(agentId);
+        if (agent) runSteps(agent, turn);
+      });
     },
     emit,
     emitToolCall: (agentId, item) => emit(agentId, { type: "timeline", item }),

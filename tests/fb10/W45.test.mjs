@@ -1,5 +1,5 @@
 // WildEraV6 items 4, 5, 6 (W45): config JSON longer than the shell's default tail, one-shot agents
-// journaled before they are archived, and the stack skill named in the review prompts.
+// journaled before they are retired (deleted or archived), and the stack skill named in the review prompts.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -30,17 +30,19 @@ test("W45 loadCfg keeps a ph config JSON longer than the 20000-character shell d
   assert.ok(tail >= 1000000, `tailChars ${tail}`);
 });
 
-test("W45 a one-shot reply is journaled before archive; a session agent stays live for a later turn", async () => {
+test("W45 a one-shot reply is journaled before its agent is retired; a session agent stays live for a later turn", async () => {
   const s = setup();
   const id = "wf_w45";
   const journal = () => readJournal(path.join(s.project.path(`_workspace/_runs/${id}`), "journal.jsonl"));
-  const atArchive = [];
-  const origArchive = s.fake.client.archiveAgent.bind(s.fake.client);
-  s.fake.client.archiveAgent = async (agentId) => {
-    const hit = journal().find((e) => e.agentId === agentId && (e.status === "ok" || e.status === "null"));
-    atArchive.push({ agentId, journaled: Boolean(hit), result: hit?.result ?? null });
-    return origArchive(agentId);
-  };
+  const atRetire = [];
+  for (const method of ["archiveAgent", "deleteAgent"]) {
+    const orig = s.fake.client[method].bind(s.fake.client);
+    s.fake.client[method] = async (agentId) => {
+      const hit = journal().find((e) => e.agentId === agentId && (e.status === "ok" || e.status === "null"));
+      atRetire.push({ method, agentId, journaled: Boolean(hit), result: hit?.result ?? null });
+      return orig(agentId);
+    };
+  }
   const origSend = s.fake.client.sendAgentMessage.bind(s.fake.client);
   s.fake.client.sendAgentMessage = async (agentId, text) => {
     assert.equal(s.fake.agents.get(agentId).archivedAt, null, "a session agent was archived before its follow-up turn");
@@ -51,14 +53,17 @@ test("W45 a one-shot reply is journaled before archive; a session agent stays li
   assert.equal(r.code, 0, r.stderr);
   const got = JSON.parse(fs.readFileSync(path.join(s.project.path(`_workspace/_runs/${id}`), "result.json"), "utf8"));
   assert.equal(got.same, true);
-  const one = atArchive.find((x) => x.agentId === got.one);
-  assert.ok(one, "the one-shot agent was not archived");
-  assert.equal(one.journaled, true, "the one-shot agent was archived before its reply was journaled");
+  const one = atRetire.find((x) => x.agentId === got.one);
+  assert.ok(one, "the one-shot agent was not retired");
+  // Owner 2026-11-03: a one-shot call that returned is deleted, not archived.
+  assert.equal(one.method, "deleteAgent");
+  assert.equal(one.journaled, true, "the one-shot agent was retired before its reply was journaled");
   assert.equal(one.result, "ok");
-  assert.equal(s.fake.agents.get(got.one).archivedAt == null, false);
-  const sessionArchives = atArchive.filter((x) => x.agentId === got.session);
-  assert.equal(sessionArchives.length, 1, "a session agent is archived once, at run end");
-  assert.equal(sessionArchives[0].journaled, true);
+  assert.equal(s.fake.agents.has(got.one), false);
+  const sessionRetires = atRetire.filter((x) => x.agentId === got.session);
+  assert.equal(sessionRetires.length, 1, "a session agent is retired once, at run end");
+  assert.equal(sessionRetires[0].method, "archiveAgent", "a session agent is archived at run end: a later run may adopt it");
+  assert.equal(sessionRetires[0].journaled, true);
 });
 
 test("W45 doctor sizes a live cap from free RAM at 700 MB per agent, and the notes say 700", async () => {

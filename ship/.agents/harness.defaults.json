@@ -80,6 +80,7 @@
   },
   "worktree_dir": ".claude/worktrees",
   "runs_keep": 20,
+  "archived_agent_retention_days": 3,
   "first_prompt_note": "Read in bulk (one batched read of all needed files, not one small query per item). Batch reads and edits with the harness-files mod tools (read_ranges, edit_multiple_files, write_multiple_files) when they are enabled, otherwise use native Read/Edit/Write where owner restrictions permit. Scripts that write files must use UTF-8. Never send messages to the main/leader session: report only in the final reply of your turn. Output per response is capped, so write long documents in parts (each tool call under about 300 lines) and keep the final reply short.",
   "project_prompt_note": "",
   "platform_notes": {

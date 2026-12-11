@@ -131,7 +131,7 @@ test("PHCL-09 fanout without --collect: validation before any create, then team 
   assert.match(two.initialPrompt, /You are the teammate "two"/);
 });
 
-test("PHCL-10 fanout --collect: one slot at a time, files written before archiving, archived on error too", async () => {
+test("PHCL-10 fanout --collect: one slot at a time, files written before retiring; a collected agent deleted, a failed one archived", async () => {
   const s = setup({ overlay: { max_subagents: 1 } });
   s.fake.setResponder((agent) => agent.title === "bad" ? [{ error: "quota exceeded" }] : [{ reply: `reply of ${agent.title}`, usage: { inputTokens: 1e6, outputTokens: 1e6 } }]);
   s.project.write(".agents/model-prices.json", JSON.stringify({ models: { "std-model": { input: 2, output: 10 } } }));
@@ -147,10 +147,13 @@ test("PHCL-10 fanout --collect: one slot at a time, files written before archivi
   assert.deepEqual(json.tokens, { turns: 1, input: 1e6, cachedInput: 0, output: 1e6 });
   assert.equal(json.costUsd, 12);
   const calls = s.fake.calls.map((c) => c.method);
-  // One slot: the second agent is created only after the first was archived; results are read before archiving.
-  assert.ok(calls.indexOf("archiveAgent") < calls.lastIndexOf("createAgent"));
-  assert.ok(calls.indexOf("fetchAgentTimeline") < calls.indexOf("archiveAgent"));
-  assert.equal(s.fake.callsOf("archiveAgent").length, 2);
+  // One slot: the second agent is created only after the first was retired; results are read before retiring.
+  const firstRetire = calls.findIndex((m) => m === "archiveAgent" || m === "deleteAgent");
+  assert.ok(firstRetire !== -1 && firstRetire < calls.lastIndexOf("createAgent"));
+  assert.ok(calls.indexOf("fetchAgentTimeline") < firstRetire);
+  // Owner 2026-11-03: the collected agent is deleted; the failed one is archived.
+  assert.equal(s.fake.callsOf("deleteAgent").length, 1);
+  assert.equal(s.fake.callsOf("archiveAgent").length, 1);
 });
 
 test("PHCL-10 fanout --collect waits out a full running cap (WildEraV6 #1), then fails the block", async () => {
@@ -222,14 +225,15 @@ test("PHCL-24 PHCL-10 collect: a failed create releases its admission, so later 
   assert.equal(creates(s.fake).length, 2);
 });
 
-test("PHCL-24 PHCL-10 collect: an archive failure keeps the agent counted live; the next block hits the cap", async () => {
+test("PHCL-24 PHCL-10 collect: a retire failure keeps the agent counted live; the next block hits the cap", async () => {
   const s = setup({ overlay: { max_subagents: 1, max_live_subagents: 1 } });
   s.project.write("f.txt", "=== a\nA\n=== b\nB\n");
-  s.fake.failNext("archiveAgent", new Error("archive down"));
+  // A collected agent is deleted (owner 2026-11-03), so the delete is the call that fails.
+  s.fake.failNext("deleteAgent", new Error("delete down"));
   const r = await s.ph(["fanout", "--file", "f.txt", "--collect", "out"]);
   assertExit(r, 2);
   assertLine(r, /^collected a -> /);
-  assertLine(r, /^failed archive a: .*archive down/);
+  assertLine(r, /^failed delete a: .*delete down/);
   assertLine(r, "failed b: live agent cap reached (1 of 1)");
   assert.equal(creates(s.fake).length, 1);
 });

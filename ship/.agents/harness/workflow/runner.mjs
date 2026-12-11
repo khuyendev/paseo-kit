@@ -164,7 +164,7 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
     // Kit feedback 128 F3: porcelain of the main checkout from just after the worktree exists until the call returns.
     let beforeCheckout = null;
     let driftOnce = null;
-    // The value settle journals before it archives. Usage is snapped here, while the agent can still be read (INV-15).
+    // The value settle journals before it deletes or archives the agent. Usage is snapped here, while the agent can still be read (INV-15).
     let outcome = null;
     const deliver = (value) => (outcome = value);
     if (key !== undefined || opts.keep === true) admission?.keep?.();
@@ -390,7 +390,7 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
     }
 
     async function settle() {
-      // Journal the reply before a one-shot archive: an archived agent cannot be read (INV-15).
+      // Journal the reply before the one-shot agent is deleted or archived: neither can be read afterwards (INV-15).
       if (outcome) record?.(outcome);
       if (!agentId) {
         if (newWorktree && abandoned) {
@@ -405,14 +405,16 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
         }
         return;
       }
-      const archive = async () => {
+      // Owner 2026-11-03: a call that returned has its reply journaled, so its agent is deleted; a failed call's agent is
+      // archived for a resume or a post-mortem, and the retention prune deletes it later (archived_agent_retention_days).
+      const retire = async (done) => {
         try {
-          if (!wd?.archived) await session.archive(agentId);
+          if (!wd?.archived) await (done ? session.deleteAgent(agentId) : session.archive(agentId));
           capacity.unretain(agentId);
           retier.release(agentId);
         } catch (e) {
           capacity.retain(agentId);
-          out(`log warning: archive ${id8(agentId)} failed: ${errText(e)}`);
+          out(`log warning: ${done ? "delete" : "archive"} ${id8(agentId)} failed: ${errText(e)}`);
         }
       };
       if (key !== undefined) {
@@ -424,11 +426,11 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
         // A failed session call ends its agent; the next call with the key starts a new one (FLOW-12).
         sessions.delete(key);
         capacity.unretain(agentId);
-        await archive();
+        await retire(false);
         return;
       }
       if (opts.keep === true) capacity.retain(agentId);
-      else await archive();
+      else await retire(ok);
     }
   }
 
@@ -441,7 +443,8 @@ export function createPaseoHost({ session, cfg, runtime, root, runId, parentRunI
     out(`log stopped agent ${id8(agentId)} left running by a killed run; its call starts again`);
   }
 
-  // Run end (done, failed or stopped): every session agent is archived unless kept (FLOW-12).
+  // Run end (done, failed or stopped): every session agent is archived unless kept (FLOW-12). It is archived, not
+  // deleted, even after a done run: a later run may adopt it (FLOW-48); the retention prune deletes it later.
   async function finish() {
     retier.close();
     for (const s of sessions.values()) {

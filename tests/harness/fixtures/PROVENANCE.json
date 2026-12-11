@@ -208,6 +208,16 @@
     },
     {
       "file": "harness/SKILL.md",
+      "from": 240,
+      "to": 240,
+      "lines": 1,
+      "categories": [
+        "c"
+      ],
+      "sha256": "296080c14e6ee78722e50180740bc3765eea4e61eff39e77150159bed9deb825"
+    },
+    {
+      "file": "harness/SKILL.md",
       "from": 306,
       "to": 306,
       "lines": 1,
@@ -658,7 +668,7 @@
       "categories": [
         "c"
       ],
-      "sha256": "9fc650fdb373ca9ddec43c3de7b9c8bb96cc83680bf193f202f4ffd1508bbb7e"
+      "sha256": "3450fd9a8e4f6f56569187a17a4cb52378469aec94b3726aa9e7e302fe9f64b7"
     },
     {
       "file": "harness/references/orchestrator-template.md",
@@ -722,6 +732,16 @@
     },
     {
       "file": "harness/references/skill-writing-guide.md",
+      "from": 223,
+      "to": 223,
+      "lines": 1,
+      "categories": [
+        "c"
+      ],
+      "sha256": "f6acb0e3431f517e33e21ee43b69d7586138bfed848c49333ea0b8a8c0bc621d"
+    },
+    {
+      "file": "harness/references/skill-writing-guide.md",
       "from": 237,
       "to": 237,
       "lines": 1,
@@ -749,6 +769,16 @@
         "c"
       ],
       "sha256": "e4200c15e0dfe10ff9848fbe32c599ddde16a800079183469ddb6987e39c3a8d"
+    },
+    {
+      "file": "harness/references/skill-testing-guide.md",
+      "from": 90,
+      "to": 90,
+      "lines": 1,
+      "categories": [
+        "c"
+      ],
+      "sha256": "b5d7f3602305a02324e609d42dae72f57a871b5789fcab6bcb989733cd998199"
     },
     {
       "file": "harness/references/skill-testing-guide.md",
@@ -798,7 +828,7 @@
       "categories": [
         "c"
       ],
-      "sha256": "31b4caa726c4d6c9c82b8f85461422ae1680162283bc74fe971c965c1d76ce17"
+      "sha256": "8aebefb797e0826b88d41f11dbd77b5a97245f2994d0f222aeae79d7401bafdc"
     },
     {
       "file": "harness/references/team-examples.md",
@@ -870,7 +900,7 @@
         "d",
         "f"
       ],
-      "sha256": "08224b6bcb7ac2b92e75d0a1bb3796f3cfe9e329e05862631023845ea8ad9b9d"
+      "sha256": "dc6ac32a371ed9e8c05b6f6452e12c86e4dcc4402848c3127a2af101988d142b"
     }
   ]
 }

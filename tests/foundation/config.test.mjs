@@ -256,6 +256,7 @@ const GOLDEN = {
   read_limits: { fileMaxChars: 36000, replyMaxChars: 38000 },
   worktree_dir: ".claude/worktrees",
   runs_keep: 20,
+  archived_agent_retention_days: 3,
   first_prompt_note: "Read in bulk (one batched read of all needed files, not one small query per item). Batch reads and edits with the harness-files mod tools (read_ranges, edit_multiple_files, write_multiple_files) when they are enabled, otherwise use native Read/Edit/Write where owner restrictions permit. Scripts that write files must use UTF-8. Never send messages to the main/leader session: report only in the final reply of your turn. Output per response is capped, so write long documents in parts (each tool call under about 300 lines) and keep the final reply short.",
   project_prompt_note: "",
   platform_notes: { win32: "On Windows never round-trip text files through PowerShell Get-Content/Set-Content: they re-encode non-ASCII text on every pass." },
@@ -367,7 +368,7 @@ test("CONF-14 complete key table; first_prompt_note is kit-owned, project_prompt
     "wait_timeout_s", "schema_retries", "prime_role", "warmup", "warmup_s", "warmup_timeout_s", "max_prompt_bytes", "agent_nudge_s",
     "agent_stop_s", "agent_tool_stuck_s", "agent_file_tool_stuck_s", "watchdog_repeat_calls", "watchdog_same_file_reads",
     "watchdog_reads_without_write", "watchdog_enabled", "agent_silent_s", "compact_resume", "context_guard", "io_guard", "self_repair", "read_limits", "worktree_dir",
-    "runs_keep", "first_prompt_note", "project_prompt_note", "platform_notes", "adapter", "gsd",
+    "runs_keep", "archived_agent_retention_days", "first_prompt_note", "project_prompt_note", "platform_notes", "adapter", "gsd",
   ]);
   assert.ok(KIT_OWNED_KEYS.includes("first_prompt_note"));
   const cfg = loadConfig(project({ first_prompt_note: "X", project_prompt_note: "P", max_live_subagents: 50, watchdog_enabled: false, warmup: true, warmup_s: 3 }).root);

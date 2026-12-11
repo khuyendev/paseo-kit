@@ -29,7 +29,9 @@ A bare `--` ends the options, so a value such as `-h` can still be passed as dat
 - Run builds, tests and other long commands in the foreground: a Paseo agent that ends its turn to wait for a
   background command is not woken when it finishes.
 - Archive agents when their work is closed (`ph archive <names>` or `ph archive --idle`); an archived agent's reply
-  can no longer be read, so read results first.
+  can no longer be read, so read results first. ph deletes an archived agent it started for this project once it has
+  been archived longer than `archived_agent_retention_days` (default 3; another project's agents are never touched), because Paseo keeps archived records forever and reads them
+  all at startup.
 - Keep at most `max_subagents` agents running (config, shipped 20; about 700 MB of RAM each, Claude plus the project's MCP servers) and at most
   `max_live_subagents` live (running + idle). `ph` refuses beyond either cap; a workflow queues past `max_subagents`,
   and past `max_live_subagents` it waits only up to `wait_timeout_s` per call. `ph fanout --collect` does not refuse a
@@ -47,7 +49,7 @@ or config error (nothing done), 2 done with failed items or problems.
 | `ph config` | the effective config (kit defaults + `.agents/harness.config.json`) with file provenance. |
 | `ph spawn --name N (--prompt T \| --prompt-file F) [--count K] [--type T] [--role R] [--model M] [--effort E] [--read-only] [--cwd D] [--ws D] [--worktree]` | starts persistent named teammates (`N-1..N-K` with `--count`), prints `<id> <name>` per agent and the `next:` wait line, returns at once. |
 | `ph fanout --file F [--type] [--role] [--model] [--effort] [--read-only] [--cwd] [--ws]` | one teammate per `=== <name>` block of F, started together. |
-| `ph fanout --file F --collect DIR [--keep]` | one-shot agents, at most `max_subagents` running; waits up to `wait_timeout_s` for a running slot another agent of this caller frees. Writes `DIR/<name>.md` (final reply) and `DIR/<name>.json` (the `result --json` object), archives each agent unless `--keep`. Run it in the foreground; do not poll its output. |
+| `ph fanout --file F --collect DIR [--keep]` | one-shot agents, at most `max_subagents` running; waits up to `wait_timeout_s` for a running slot another agent of this caller frees. Writes `DIR/<name>.md` (final reply) and `DIR/<name>.json` (the `result --json` object), then deletes each collected agent and archives a failed one, unless `--keep`. Run it in the foreground; do not poll its output. |
 | `ph send (--prompt T \| --prompt-file F) [--now] NAME...` | delivers a message between turns (`--now` interrupts), prints `sent <name>` and the wait line. |
 | `ph watch NAME...` | under Monitor: `idle <name> <id8> out_tokens= context_tokens= duration_s=` per agent, then `watch done: k idle, m failed`. |
 | `ph watch-agents [--until-idle] [--caller ID] [--run RUNID] [--label KEY=VALUE]` | under Monitor: one line when an agent emits nothing for `agent_silent_s` (`stall <name> <id8> silent <n> s ...; ph stop <id8> or resend the prompt`), and `resumed <name> <id8>` when events return. An open tool call is named with how long it has been open, so a long test is not an API hang. Never stops or resends. Exits only with `--until-idle` (no matching agent still running). Default filter is this caller's subagents; `--run` / `--label key=value` select by label (`--caller` restricts those too). |
@@ -56,7 +58,7 @@ or config error (nothing done), 2 done with failed items or problems.
 | `ph context [--self] [--rotate-pct N] [NAME...]` | context-window use, highest first; `ROTATE` at or above N (default `context_guard.start_pct`) marks the agent and changes nothing. With `--self`, a last line `compact reminder at N% (next in T tokens)` gives the context guard's threshold and the tokens left before its next reminder. To rotate it, start a fresh agent with a handoff, then `ph archive` the old one. |
 | `ph stop NAME...` | cancels the running turn; agent and context stay. |
 | `ph model <agentId\|runId> <tier\|provider/model> [--thinking LEVEL]` | switches a live agent (any agent a kit command started, by full id) to the model and thinking of the tier or provider/model, `model <name> <id8>: <old> -> <new>`. A run id switches every live agent of that run and prints `failed model <name>: ...` (exit 2) for one it cannot move. Only within the agent's provider (a model change does not cross providers; start a new agent for that). `--thinking` takes the kit levels (off, low, medium, high, xhigh, max). |
-| `ph archive NAME... \| --idle [--name-prefix P] \| --name-prefix P \| --run RUNID [--runs-dir D]` | archives agents; `--run` also stops a running workflow runner and marks the run `stopped`. |
+| `ph archive NAME... \| --idle [--name-prefix P] \| --name-prefix P \| --run RUNID [--runs-dir D]` | archives agents; `--run` also stops a running workflow runner and marks the run `stopped`. Then deletes the agents ph started that are archived longer than `archived_agent_retention_days` (workflow and fanout starts do the same). |
 | `ph compact-self [--focus TEXT] [--resume TEXT] [--agent ID]` | compacts you after this turn (see below). |
 | `ph task add\|update\|list\|get --ws D ...` | the team's shared task list `<ws>/tasks.json` (see below). |
 | `ph freeze --ws D --phase P [--check]` | sha256 record of `<ws>/P_*` files; `--check` reports `modified`, `missing`, `new` (exit 2). |
@@ -134,7 +136,9 @@ Native autocompact is never touched.
 ## Workflows (`ph workflow`)
 
 Consent first (see the rules above). A workflow script is JavaScript run by `ph workflow`; every `agent()` call is
-one Paseo agent created and archived by the runner. The method's recipes are in
+one Paseo agent created by the runner. A one-shot call that returns has its reply journaled and its agent deleted; a
+failed call's agent is archived. A session agent is archived at run end, since a later run may adopt it; `keep: true`
+leaves it live. The method's recipes are in
 `.claude/skills/harness/references/workflow-recipes.md` (fan-out with adversarial verification, judge panel, loop
 until dry, budget-aware loop, custom type + schema + effort, tier choice).
 
